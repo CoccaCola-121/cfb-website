@@ -661,6 +661,32 @@ test('commissioners can click outside an approved stage change without losing th
  assert.match(elements['rb-app'].innerHTML,/id="rb-confirm-reset" disabled>Approved/);
 });
 
+for(const kind of ['class','offers'])test('testing '+kind+' reset closes without discarding approval and executes without an archive',async()=>{
+ const {app,context,elements}=harness();app.setReady();app.UI.view='setup';
+ app.setSession({accessLevel:'commissioner',discordId:'first'});
+ app.DB.fullRoster=[{name:'Test recruit',rank:1}];
+ app.DB.offersByProspect={r1:[{id:'test-offer',team:'Boise State',text:'Scholarship'}]};
+ let requests=0;context.fetch=async()=>{requests++;throw Error('Testing resets must not request an archive.');};
+ app.beginSettingsDraft();app.requestReset(kind);
+ assert.match(elements['rb-app'].innerHTML,/id="rb-cancel-reset">Close<\/button>/);
+ assert.doesNotMatch(elements['rb-app'].innerHTML,/rb-reset-archive-season|The current cycle must be archived/);
+ await app.approveDangerReset();await app.approveDangerReset();
+ assert.equal(Object.keys(app.DB.dangerApprovals[kind].approvals).length,1);
+ assert.equal(app.DB.offersByProspect.r1.length,1,'One commissioner cannot execute the reset');
+ assert.match(elements['rb-app'].innerHTML,/id="rb-reset-overlay" data-dismiss-reset="1"/);
+ const beforeClose=JSON.stringify(app.DB);
+ elements['rb-cancel-reset']=element();app.bindEvents();elements['rb-cancel-reset'].onclick();
+ assert.equal(app.UI.confirmReset,null);assert.equal(JSON.stringify(app.DB),beforeClose);
+ app.requestReset(kind);
+ assert.match(elements['rb-app'].innerHTML,/Commissioner approvals: 1\/2/);
+ app.setSession({accessLevel:'commissioner',discordId:'second'});
+ await app.approveDangerReset();
+ assert.equal(requests,0);assert.equal(app.UI.confirmReset,null);assert.equal(app.UI.resetError,null);
+ assert.equal(Object.keys(app.DB.offersByProspect).length,0);
+ assert.equal(Object.keys(app.DB.prospects).length,kind==='class'?0:3);
+ assert.equal(app.hasSettingsChanges(),true);assert.match(app.UI.settingsStatus,/Press Save changes/);
+});
+
 test('two saved approvals can retry a failed archive, enter the season in the dialog, then publish the stage change',async()=>{
  const {app,context,elements}=harness();app.setReady();app.UI.view='setup';
  app.setSession({accessLevel:'commissioner',discordId:'first',username:'First'});
