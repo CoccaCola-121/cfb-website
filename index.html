@@ -5181,7 +5181,7 @@ function watchlistNumbers(text){
   return {ids:[...new Set(ids)],unknown};
 }
 async function addWatchlistNumbers(){
-  if(!UI.watchlistLoaded || UI.watchlistBulkSaving)return;
+  if(recruitingStage()==='cpr' || !UI.watchlistLoaded || UI.watchlistBulkSaving)return;
   const result=watchlistNumbers(UI.watchlistNumbers || '');
   if(result.unknown.length || !result.ids.length){UI.watchlistNumberStatus=result.unknown.length?'Not found or ambiguous: '+result.unknown.join(', '):'Enter player numbers first.';renderAfterWatchlist();return;}
   const ids=result.ids.filter(id=>!UI.watchlistIds.includes(id));
@@ -5193,7 +5193,8 @@ async function addWatchlistNumbers(){
 function renderWatchlist(){
   if (!UI.watchlistLoaded) return '<div class="rb-card" style="padding:24px;"><div class="rb-h" style="font-size:20px;margin-bottom:12px;">My Watchlist</div><p role="status">' + escapeHtml(UI.watchlistError || 'Loading your team watchlist…') + '</p><button class="rb-btn" id="rb-retry-watchlist">Retry</button></div>';
   const ids = UI.watchlistIds.filter(pid=>!!DB.prospects[pid]).sort((a,b)=>(Number(DB.prospects[a].rank)||Infinity)-(Number(DB.prospects[b].rank)||Infinity));
-  return '<details class="rb-card" style="padding:16px;margin-bottom:16px;"><summary>Add players by number</summary><p>Paste a column of player numbers, one per line.</p><textarea class="rb-textarea" id="rb-watchlist-numbers" rows="4" aria-label="Player numbers" placeholder="1&#10;2&#10;143">'+escapeHtml(UI.watchlistNumbers || '')+'</textarea><button class="rb-btn" id="rb-add-watchlist-numbers"'+(UI.watchlistBulkSaving?' disabled':'')+'>Add players</button><p role="status">'+escapeHtml(UI.watchlistNumberStatus || '')+'</p></details>'+renderThreadProspectList({id:'watchlist',title:'My Watchlist',prospectIds:ids,stars:null}, {watchlist:true});
+  const addByNumber = recruitingStage()==='cpr' ? '' : '<details class="rb-card" style="padding:16px;margin-bottom:16px;"><summary>Add players by number</summary><p>Paste a column of player numbers, one per line.</p><textarea class="rb-textarea" id="rb-watchlist-numbers" rows="4" aria-label="Player numbers" placeholder="1&#10;2&#10;143">'+escapeHtml(UI.watchlistNumbers || '')+'</textarea><button class="rb-btn" id="rb-add-watchlist-numbers"'+(UI.watchlistBulkSaving?' disabled':'')+'>Add players</button><p role="status">'+escapeHtml(UI.watchlistNumberStatus || '')+'</p></details>';
+  return addByNumber+renderThreadProspectList({id:'watchlist',title:'My Watchlist',prospectIds:ids,stars:null}, {watchlist:true});
 }
 
 function renderFeed(){
