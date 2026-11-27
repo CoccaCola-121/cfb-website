@@ -3451,7 +3451,7 @@ async function confirmReset(kind){
     DB.unmatched = [];
     DB.conditionalRescinds = [];
     DB.defaultClassLoaded = false;
-    applyDefaultClassData(window.NZCFL_DEFAULT_CLASS_CSV || '');
+    if (recruitingStage() === 'hs') applyDefaultClassData(window.NZCFL_DEFAULT_CLASS_CSV || '');
     DB.commitSheetUrl = DEFAULT_COMMIT_SHEET_URL;
     DB.commitSeasonEnded = null;
     UI.threadId = null;

@@ -661,11 +661,14 @@ test('commissioners can click outside an approved stage change without losing th
  assert.match(elements['rb-app'].innerHTML,/id="rb-confirm-reset" disabled>Approved/);
 });
 
-for(const kind of ['class','offers'])test('testing '+kind+' reset closes without discarding approval and executes without an archive',async()=>{
+for(const stage of ['hs','transfer','cpr'])for(const kind of ['class','offers'])test('testing '+kind+' reset in '+stage+' keeps its stage, closes without discarding approval and executes without an archive',async()=>{
  const {app,context,elements}=harness();app.setReady();app.UI.view='setup';
+ vm.runInContext(fs.readFileSync(path.join(rootDir,'default-class-2062.js'),'utf8'),context);
+ app.DB.recruitingStage=stage;
  app.setSession({accessLevel:'commissioner',discordId:'first'});
  app.DB.fullRoster=[{name:'Test recruit',rank:1}];
  app.DB.offersByProspect={r1:[{id:'test-offer',team:'Boise State',text:'Scholarship'}]};
+ const original=JSON.stringify(app.leagueStatePayload());
  let requests=0;context.fetch=async()=>{requests++;throw Error('Testing resets must not request an archive.');};
  app.beginSettingsDraft();app.requestReset(kind);
  assert.match(elements['rb-app'].innerHTML,/id="rb-cancel-reset">Close<\/button>/);
@@ -684,7 +687,21 @@ for(const kind of ['class','offers'])test('testing '+kind+' reset closes without
  assert.equal(requests,0);assert.equal(app.UI.confirmReset,null);assert.equal(app.UI.resetError,null);
  assert.equal(Object.keys(app.DB.offersByProspect).length,0);
  assert.equal(Object.keys(app.DB.prospects).length,kind==='class'?0:3);
+ assert.equal(app.DB.recruitingStage,stage);
+ if(kind==='offers')assert.equal(JSON.stringify(app.DB.fullRoster),JSON.stringify(JSON.parse(original).fullRoster));
+ else if(stage==='hs')assert.ok(app.DB.fullRoster.length>1,'High school can reload its bundled class');
+ else assert.equal(app.DB.fullRoster.length,0,'Transfers and CPR must stay empty for their next class upload');
  assert.equal(app.hasSettingsChanges(),true);assert.match(app.UI.settingsStatus,/Press Save changes/);
+ let saved=null;context.window.location.protocol='https:';
+ context.fetch=async(url,options={})=>{
+  assert.equal(url,'/api/league/state','Testing resets must not request an archive when saved');
+  if(options.method==='PUT')saved=JSON.parse(options.body).state;
+  return {ok:true,json:async()=>({ok:true,state:saved || JSON.parse(original)})};
+ };
+ await app.saveSettingsChanges();
+ assert.equal(app.UI.settingsError,null);assert.equal(app.hasSettingsChanges(),false);
+ assert.equal(saved.recruitingStage,stage);assert.equal(app.DB.recruitingStage,stage);
+ assert.equal(Object.keys(saved.offersByProspect).length,0);
 });
 
 test('two saved approvals can retry a failed archive, enter the season in the dialog, then publish the stage change',async()=>{
