@@ -1,6 +1,7 @@
+import '../../watchlist-scope.js';
 // Removal records are scoped to the uploaded class; keeping the CSV cannot recreate a removed player.
 export function classKey(state){
- const rows=state.fullRoster || [],first=rows[0] || {},last=rows.at(-1) || {};
+ const rows=globalThis.NZCFLWatchlistScope.classRoster(state),first=rows[0] || {},last=rows.at(-1) || {};
  return JSON.stringify([state.recruitingStage,rows.length,first.metadataSeason || first.season || '',first.name,last.name]);
 }
 export function removedPlayer(state,player){

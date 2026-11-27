@@ -61,3 +61,17 @@ test('a new season or different recruits clear flags without losing them for off
  assert.equal(forbidden.status,200,'An ordinary save ignores a forged cycle token');
  assert.equal(forbidden.state.watchlistCycleId,before.watchlistCycleId);
 });
+
+test('supplemental players keep existing private watchlists in the same recruiting cycle',async t=>{
+ const f=await fixture(t);
+ await f.update(s=>{s.recruitingStage='cpr';});
+ const before=await f.call(get);
+ await f.call(post,{cycleKey:before.cycleKey,prospectId:'r1',flagged:true});
+ await f.update(s=>{
+  const p={id:'r2',rank:2,name:'Late addition',position:'S',overall:50,potential:69,metadataSeason:2064,supplementalClassEntry:true};
+  s.fullRoster.push(p);s.prospects.r2=p;
+ });
+ const after=await f.call(get);assert.equal(after.cycleKey,before.cycleKey);assert.deepEqual(after.ids,['r1']);
+ assert.equal((await f.call(post,{cycleKey:before.cycleKey,prospectId:'r2',flagged:true})).status,200);
+ assert.deepEqual((await f.call(get)).ids,['r1','r2']);
+});

@@ -1277,6 +1277,7 @@ function prospectFromRosterRow(p, id){
     homestate: p.homestate || '',
     previousTeam: p.previousTeam || '',
     previousTeams: p.previousTeams || [],
+    cprReleasedFrom: p.cprReleasedFrom || '',
     metadataSeason: p.metadataSeason || null,
     exportPlayerId: p.exportPlayerId ?? null,
     everScholarship: !!p.everScholarship,
@@ -4144,7 +4145,7 @@ async function deleteConditionalRule(ruleId){
   await saveConditionalAction({action:'delete',id:ruleId});
 }
 function conditionalClassKey(){
-  const rows=DB.fullRoster || [],first=rows[0] || {},last=rows.at(-1) || {};
+  const rows=NZCFLWatchlistScope.classRoster(DB),first=rows[0] || {},last=rows.at(-1) || {};
   return JSON.stringify([DB.recruitingStage,rows.length,first.metadataSeason || first.season || '',first.name,last.name]);
 }
 async function saveConditionalAction(action){
@@ -4956,6 +4957,7 @@ function renderPitchBadge(p){
 }
 
 function cprPreviousSchool(p){
+  if(recruitingStage()==='cpr' && p.cprReleasedFrom)return p.cprReleasedFrom;
   if(recruitingStage()==='cpr' && String(p.grade || '').trim().toUpperCase()==='FR' && Number(p.yearsLeft)===4)return 'High School';
   return p.previousTeam || (p.previousTeams || []).slice(-1)[0] || '';
 }

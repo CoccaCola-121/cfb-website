@@ -4,6 +4,7 @@ import {readTransactionalState,initializeTransactionalState,writeTransactionalSt
 import {repairHsCapacity} from './hs-capacity-repair.js';
 import {refundWashingtonStateCampusVisits} from './washington-state-visit-refund.js';
 import {repairCprHomeStates} from './cpr-home-state-repair.js';
+import {addNovemberCprPlayers} from './cpr-november-additions.js';
 import '../../cpr-rules.js';
 import '../../walkon-limit.js';
 import '../../transfer-rules.js';
@@ -63,7 +64,7 @@ export async function readLeagueState(env) {
     // Apply exact, approved data corrections once, using the same CAS protection
     // as offer saves. Re-read to retain storageSnapshot for the caller's next save.
     for(let attempt=0;attempt<3;attempt++){
-      const repaired=repairHsCapacity(state) || refundWashingtonStateCampusVisits(state) || repairCprHomeStates(state);
+      const repaired=repairHsCapacity(state) || refundWashingtonStateCampusVisits(state) || repairCprHomeStates(state) || addNovemberCprPlayers(state);
       if(!repaired)break;
       try{await writeTransactionalState(env.LEAGUE_DB,repaired,state);}
       catch(error){if(error.status!==409 || attempt===2)throw error;}
