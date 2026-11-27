@@ -23,7 +23,8 @@ export function playerMetadata(player, season, teams) {
   const recentRoster = Number.isFinite(player.yearsFreeAgent) && player.yearsFreeAgent <= 1;
   const latest = history.find(record=>valid(record) && (record.season === season - 1 || recentRoster));
   const previousTeam = teams.get(latest?.tid)?.region || '';
-  return {grade,yearsLeft,previousTeam,previousTeams:previousTeam ? [previousTeam] : [],metadataSeason:season,exportPlayerId:player.pid};
+  const homestate = typeof player.born?.loc === 'string' ? player.born.loc.trim() : '';
+  return {grade,yearsLeft,homestate,previousTeam,previousTeams:previousTeam ? [previousTeam] : [],metadataSeason:season,exportPlayerId:player.pid};
 }
 export function extractCprMetadata(data, roster){
   if (!Array.isArray(data.players) || !Array.isArray(data.teams)) throw Error('Choose a Football GM league export with players and teams.');

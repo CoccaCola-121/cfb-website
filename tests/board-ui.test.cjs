@@ -12,7 +12,7 @@ assert(boot > 0, 'The app bootstrap must be identifiable without executing netwo
 const source = script.slice(0, boot) + `
   globalThis.app = { DB, UI, committedPromiseOffers, massRescindMatches, confirmMassRescind, saveRescinds, archiveCurrentCycle, archiveSeasonValue, currentOfferAutoPreview, autoPreviewStatus, updateConditionalRulePreview, importEarlyDeclarees, renderEarlyDeclareesSettings, expireSuspendedRequests, saveSuspendedOffer, restoreSuspendedOffer, renderProspectDetail, renderProspectVisits, syncLeagueState, syncSubmitModalLock, offerRequest, watchlistNumbers, renderWatchlist, submitHighSchoolOffer, ownOfferTypeBadge, renderOwnTypeFilter, mergeLeagueState, renderOfferAmendments, captureOfferDraft, readOfferDraft, clearOfferDraft, offerDraftKey, applyConditionalRescinds, readRescindRuleForm, validateRescindRuleDraft, requestQuickWalkon, renderQuickWalkonConfirm, canQuickOfferWalkon, quickOfferWalkon, renderQuickWalkon, renderProspectBoardCard, scheduleSummaryCountdown, dismissSummaryBanner, bindFloatingSubmit, extractPromises, cleanDisplayPromises, readCprBoard, updateBucksEntries, renderBucksSettings, renderCprProfile, cprPreviousSchool, ensureCprScholarshipThreads, renderAutoCommitSettings, stageAutoCommits, readScholarshipCapacity, buildPromiseArchive, parseCsvRows, offerCountForProspect, refreshScholarshipHistory, submitCprOffer, renderSubmitModal, createCprPlayer, loadClassData, resetOfferWindow, setOffersLocked, offersLocked, pendingCommitChanges, restoreSettingsDraft, renderOfferBlock, renderRescindFilterFields, renderVisitLedger, visibleBoardProspectIds, setRecruitingStage, requestReset, approveDangerReset, beginSettingsDraft, hasSettingsChanges, canLeaveSettings, saveSettingsChanges, saveDBNow, leagueStatePayload, mergeSettingsValue, updateCommitsFromSheet, runBackupNow, setTransferFilter, renderTransferFilters, renderClassSetup, requestManualCommitOverride, applyManualCommitOverride, requestClearCommit, clearManualCommitOverride, applyManualCommitOverrides, clearRecruitingBoard, findProspectFromSheetRow, transferCardStyle, parseFullClass, prospectFromRosterRow, confirmTransferImport, releaseSingleStageBoard, addOfferDirect, render, renderNav, navigateTo, applyRoute, setReady(){ dbReady = true; sessionReady = true; }, renderFeed, renderBoardSearchResults, renderTeamsPage,
     renderThreadProspectList, renderProspectDetail, builtInTeamBranding, getTeamBranding, allTeamBrands, activeTeamBrands, isTeamAvailable, teamMatchesForQuery,
-    loadWatchlist, toggleWatchlist, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag,
+    loadWatchlist, toggleWatchlist, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, loadCprMetadata,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
     setSession(value){ SESSION = value; } };
@@ -1071,6 +1071,24 @@ test('CPR player detail displays home state once',()=>{
   Object.assign(app.DB.prospects.r1,{hometown:'Pennsylvania',homestate:'Pennsylvania'});
   app.UI.prospectId='r1';
   assert.equal((app.renderProspectDetail().match(/Pennsylvania/g)||[]).length,1);
+});
+
+test('CPR export import fills home states on existing player pages and preserves CSV locations',async()=>{
+  const {app,context}=harness();app.DB.recruitingStage='cpr';
+  app.setSession({accessLevel:'commissioner',discordId:'test'});
+  app.DB.prospects.r1.homestate='';app.DB.prospects.r2.homestate='Texas';
+  app.DB.fullRoster=[{...app.DB.prospects.r1},{...app.DB.prospects.r2}];
+  context.Worker=class{
+    postMessage(){this.onmessage({data:{ok:true,result:{season:2064,unmatched:[],ambiguous:[],matches:app.DB.fullRoster.map((row,i)=>({rank:row.rank,name:row.name,homestate:i?'Ohio':'Pennsylvania',grade:'SO',yearsLeft:3,previousTeam:'Army',previousTeams:['Army'],metadataSeason:2064,exportPlayerId:100+i}))}}});}
+    terminate(){}
+  };
+  app.beginSettingsDraft();await app.loadCprMetadata({});
+  assert.equal(app.DB.fullRoster[0].homestate,'Pennsylvania');assert.equal(app.DB.prospects.r1.homestate,'Pennsylvania');
+  assert.equal(app.DB.fullRoster[1].homestate,'Texas');assert.equal(app.DB.prospects.r2.homestate,'Texas');
+  app.UI.prospectId='r1';
+  const html=app.renderProspectDetail();assert.match(html,/Home state/);assert.equal((html.match(/Pennsylvania/g)||[]).length,1);
+  assert.equal(app.hasSettingsChanges(),true);assert.match(app.UI.cprMetadataStatus,/Save changes/);
+  app.restoreSettingsDraft();assert.equal(app.DB.prospects.r1.homestate,'');assert.equal(app.DB.fullRoster[0].homestate,'');
 });
 
 test('scholarship import stages changes by player ID, rejects wrong seasons, and discards cleanly',async()=>{

@@ -4993,7 +4993,7 @@ async function loadCprMetadata(file){
     result.matches.forEach(function(match){
       const row=DB.fullRoster.find(p=>p.rank===match.rank && p.name===match.name);
       if (!row) return;
-      const fields={grade:match.grade,yearsLeft:match.yearsLeft,previousTeam:match.previousTeam,previousTeams:match.previousTeams,metadataSeason:match.metadataSeason,exportPlayerId:match.exportPlayerId,everScholarship:!!row.everScholarship || !!(DB.scholarshipHistory || {})[String(match.exportPlayerId)]};
+      const fields={grade:match.grade,yearsLeft:match.yearsLeft,homestate:row.homestate || match.homestate || '',previousTeam:match.previousTeam,previousTeams:match.previousTeams,metadataSeason:match.metadataSeason,exportPlayerId:match.exportPlayerId,everScholarship:!!row.everScholarship || !!(DB.scholarshipHistory || {})[String(match.exportPlayerId)]};
       Object.assign(row,fields);
       const p=DB.prospects['r'+row.rank]; if (p && p.name===row.name) Object.assign(p,fields);
     });

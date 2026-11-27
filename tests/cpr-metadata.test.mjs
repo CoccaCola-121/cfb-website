@@ -12,17 +12,25 @@ test('bot-compatible grade rules and team history skip unknown eligibility',()=>
   assert.equal(playerMetadata({},2067,teams).grade,'');
 });
 test('export import only enriches unique matching free agents',()=>{
-  const player={pid:10,firstName:'John',lastName:'Smith',tid:-1,age:20,ratings:[{pos:'S',ovr:29,pot:50}],statsTids:[1]};
+  const player={pid:10,firstName:'John',lastName:'Smith',tid:-1,age:20,born:{loc:' Pennsylvania '},ratings:[{pos:'S',ovr:29,pot:50}],statsTids:[1]};
   const data={gameAttributes:{season:2067},teams:[{tid:1,region:'Army'}],players:[player]};
   const roster=[{rank:1,name:'John Smith',position:'S',overall:29,potential:50},{rank:2,name:'Other',position:'QB',overall:50,potential:60}];
   const result=extractCprMetadata(data,roster);
   assert.equal(result.matches.length,1);
   assert.equal(result.matches[0].grade,'SO');
   assert.equal(result.matches[0].yearsLeft,3);
+  assert.equal(result.matches[0].homestate,'Pennsylvania');
   assert.deepEqual(result.unmatched,['Other']);
   data.players.push({...player,pid:11});
   assert.deepEqual(extractCprMetadata(data,roster).ambiguous,['John Smith']);
   assert.throws(()=>extractCprMetadata({},roster),/league export/);
+});
+
+test('home state comes from export location without inventing missing locations',()=>{
+  const teams=new Map();
+  assert.equal(playerMetadata({born:{loc:'Ontario, Canada'}},2064,teams).homestate,'Ontario, Canada');
+  assert.equal(playerMetadata({born:{year:2045}},2064,teams).homestate,'');
+  assert.equal(playerMetadata({},2064,teams).homestate,'');
 });
 
 test('most recent dated team wins over old transaction and stats team order',()=>{

@@ -23,6 +23,8 @@ After loading the CSV, use **Player history → Upload league export** in CPR Se
 
 Previous team uses dated stats and transactions from the preceding season. When stats are absent, a free-agent tenure of at most one year permits the latest older team; longer free-agent gaps do not carry an old team forward. Re-import the export to correct metadata saved by an older importer. True FR players with four years left display High School as their previous school, using the league logo. RS FR players retain their previous team or Free Agent. Grade follows the bot's age/redshirt-history mapping. Years left includes the upcoming season: FR 4, SO 3, JR 2, SR 1. Redshirt grades have the same remaining years as their non-redshirt counterparts. Unknown grades remain blank.
 
+Home state displays on player pages. When the CSV has no home state, the league export fills it from the matched player's `born.loc`; existing CSV home states are retained. Both the roster and already-open player pages receive the imported state.
+
 ## Scholarship history
 In CPR Settings, import the league export to retain stable Player IDs, then use Scholarship history → Read scholarship history. The linked Google Sheet must allow link viewing and contain SR/JR/SO/FR/HS tabs with Player ID and On Scholly? (column O) headers. The HS A1 class year must match the imported export season. The source is read only when requested; nothing is read automatically or applied to an old test class.
 
