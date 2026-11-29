@@ -10,6 +10,7 @@ import '../../../watchlist-scope.js';
 import { json, getCurrentUser, canModerate, accessLevel } from '../../_lib/auth.js';
 import { queueLeagueBackup } from '../../_lib/backup.js';
 import { readLeagueState, writeLeagueState } from '../../_lib/league-state.js';
+import {stampOfferCoaches} from '../../_lib/coach-history.js';
 
 export async function onRequestGet({ env, request }) {
   try {
@@ -54,6 +55,7 @@ export async function onRequestPut({ request, env, waitUntil }) {
     const removed=Object.entries(previous?.offersByProspect || {}).some(([pid,offers])=>offers.some(o=>!(incoming.offersByProspect?.[pid] || []).some(n=>n.id===o.id)));
     if(removed || Object.keys(previous?.prospects || {}).some(id=>!incoming.prospects?.[id]) || JSON.stringify(previous?.fullRoster)!==JSON.stringify(incoming.fullRoster) || previous?.recruitingStage!==incoming.recruitingStage)return json({ok:false,error:'Commissioner access is required for resets and class changes.'},{status:403});
   }
+  stampOfferCoaches(previous,incoming,user);
   if (incoming.recruitingStage === 'cpr') {
     const roster = incoming.fullRoster || [];
     const leaders = globalThis.NZCFLCprRules.leaders(roster);

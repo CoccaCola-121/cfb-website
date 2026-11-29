@@ -12,7 +12,7 @@ assert(boot > 0, 'The app bootstrap must be identifiable without executing netwo
 const source = script.slice(0, boot) + `
   globalThis.app = { DB, UI, committedPromiseOffers, massRescindMatches, confirmMassRescind, saveRescinds, archiveCurrentCycle, archiveSeasonValue, currentOfferAutoPreview, autoPreviewStatus, updateConditionalRulePreview, importEarlyDeclarees, renderEarlyDeclareesSettings, expireSuspendedRequests, saveSuspendedOffer, restoreSuspendedOffer, renderProspectDetail, renderProspectVisits, syncLeagueState, syncSubmitModalLock, offerRequest, watchlistNumbers, renderWatchlist, submitHighSchoolOffer, ownOfferTypeBadge, renderOwnTypeFilter, mergeLeagueState, renderOfferAmendments, captureOfferDraft, readOfferDraft, clearOfferDraft, offerDraftKey, applyConditionalRescinds, readRescindRuleForm, validateRescindRuleDraft, requestQuickWalkon, renderQuickWalkonConfirm, canQuickOfferWalkon, quickOfferWalkon, renderQuickWalkon, renderProspectBoardCard, scheduleSummaryCountdown, dismissSummaryBanner, bindFloatingSubmit, extractPromises, cleanDisplayPromises, readCprBoard, updateBucksEntries, renderBucksSettings, renderCprProfile, cprPreviousSchool, ensureCprScholarshipThreads, renderAutoCommitSettings, stageAutoCommits, readScholarshipCapacity, buildPromiseArchive, parseCsvRows, offerCountForProspect, refreshScholarshipHistory, submitCprOffer, renderSubmitModal, createCprPlayer, loadClassData, resetOfferWindow, setOffersLocked, offersLocked, pendingCommitChanges, restoreSettingsDraft, renderOfferBlock, renderRescindFilterFields, renderVisitLedger, visibleBoardProspectIds, setRecruitingStage, requestReset, approveDangerReset, beginSettingsDraft, hasSettingsChanges, canLeaveSettings, saveSettingsChanges, saveDBNow, leagueStatePayload, mergeSettingsValue, updateCommitsFromSheet, runBackupNow, setTransferFilter, renderTransferFilters, renderClassSetup, requestManualCommitOverride, applyManualCommitOverride, requestClearCommit, clearManualCommitOverride, applyManualCommitOverrides, clearRecruitingBoard, findProspectFromSheetRow, transferCardStyle, parseFullClass, prospectFromRosterRow, confirmTransferImport, releaseSingleStageBoard, addOfferDirect, render, renderNav, navigateTo, applyRoute, setReady(){ dbReady = true; sessionReady = true; }, renderFeed, renderBoardSearchResults, renderTeamsPage,
     renderThreadProspectList, renderProspectDetail, builtInTeamBranding, getTeamBranding, allTeamBrands, activeTeamBrands, isTeamAvailable, teamMatchesForQuery,
-    loadWatchlist, toggleWatchlist, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, loadCprMetadata,
+    loadWatchlist, toggleWatchlist, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
     setSession(value){ SESSION = value; } };
@@ -2320,6 +2320,48 @@ test('auto preview compacts parsed offer types without losing blank-line scholar
  assert.equal(result.pending,false);assert.equal(worker.terminated,true);
  assert.match(elements['rb-auto-preview-status'].textContent,/Read scholarship counts for this class first/);
  assert.match(app.renderMyOffers(),/Read scholarship counts for this class first/);
+});
+
+test('personal commit history loads past cycles by account, groups schools and exposes only read-only archive links',async()=>{
+ const {app,context,elements}=harness();context.window.location.protocol='https:';app.UI.view='mycommits';
+ const before=JSON.stringify(app.DB),requests=[];
+ context.fetch=async url=>{requests.push(url);return {ok:true,json:async()=>url.includes('?')?{ok:true,ownerId:'fixture',cycle:{id:'2064-transfer',season:2064,stage:'transfer'},total:2,schools:[{team:'USC',commits:[{id:'old1',name:'Former Recruit',position:'QB',rating:'65/80',homestate:'Texas',offers:[{text:'USC offers Former Recruit\nScholarship\nI promise you will start.',promises:[{text:'I promise you will start.'}]}]}]},{team:'UCLA',commits:[{id:'old2',name:'Second Recruit',position:'S',offers:[{text:'Scholarship'}]}]}]}:{ok:true,ownerId:'fixture',archives:[{id:'2064-transfer',season:2064,stage:'transfer'},{id:'2063-hs',season:2063,stage:'hs'}]}};};
+ assert.match(app.renderMyCommits(),/Current cycle/);assert.match(app.renderMyCommits(),/Past cycles/);
+ elements['rb-commits-history']=element();app.bindEvents();elements['rb-commits-history'].onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests,['/api/my-commits/history','/api/my-commits/history?cycle=2064-transfer']);
+ let html=app.renderMyCommits();assert.match(html,/My Recruiting History/);assert.match(html,/Former Recruit/);assert.match(html,/Second Recruit/);
+ assert.match(html,/2064 · Transfers/);assert.match(html,/2063 · High School/);
+ assert.match(html,/archives.html\?cycle=2064-transfer&player=old1/);assert.match(html,/<strong style="color:var\(--gold\);font-weight:800;">I promise you will start\.<\/strong>/);
+ assert.doesNotMatch(html,/data-open-prospect|data-rescind-offer|data-edit-offer|data-amend-action/);
+ app.setSession({discordId:'fixture',team:'Army'});assert.match(app.renderMyCommits(),/Former Recruit/,'Changing team must retain this coach’s history');
+ assert.equal(JSON.stringify(app.DB),before);
+ app.setSession({discordId:'another-coach',team:'USC'});assert.doesNotMatch(app.renderMyCommits(),/Former Recruit/);
+});
+
+test('personal history ignores stale account and cycle responses and keeps retry available after errors',async()=>{
+ const {app,context}=harness();context.window.location.protocol='https:';
+ const pending=[];context.fetch=async url=>new Promise(resolve=>pending.push({url,resolve}));
+ const old=app.loadCoachHistory();assert.equal(pending.length,1);
+ app.setSession({discordId:'next',team:'USC'});app.renderMyCommits();
+ pending[0].resolve({ok:true,json:async()=>({ok:true,ownerId:'fixture',archives:[{id:'2063-hs'}]})});await old;
+ assert.equal(app.UI.coachHistory.owner,'next');assert.equal(app.UI.coachHistory.archives,null);assert.equal(pending.length,1);
+ app.UI.coachHistory.archives=[{id:'2063-hs',season:2063,stage:'hs'},{id:'2064-cpr',season:2064,stage:'cpr'}];
+ const first=app.loadCoachHistory('2063-hs'),second=app.loadCoachHistory('2064-cpr');
+ pending[2].resolve({ok:true,json:async()=>({ok:true,ownerId:'next',cycle:{id:'2064-cpr'},schools:[],total:0})});await second;
+ pending[1].resolve({ok:true,json:async()=>({ok:true,ownerId:'next',cycle:{id:'2063-hs'},schools:[],total:0})});await first;
+ assert.equal(app.UI.coachHistory.data.cycle.id,'2064-cpr');
+ context.fetch=async()=>({ok:false,json:async()=>({ok:false,error:'Please retry.'})});
+ await app.loadCoachHistory('2064-cpr');assert.equal(app.UI.coachHistory.loading,false);assert.match(app.renderCoachHistory(),/Please retry/);assert.match(app.renderCoachHistory(),/rb-history-refresh/);
+});
+
+test('personal history supports signed-in coaches without a school and displays empty cycles clearly',async()=>{
+ const {app,context,elements}=harness();app.setReady();app.setSession(null);app.UI.view='mycommits';
+ app.UI.pendingDiscordUser={discordId:'retired',displayName:'Former coach'};context.window.location.protocol='https:';
+ context.fetch=async()=>({ok:true,json:async()=>({ok:true,ownerId:'retired',archives:[]})});
+ await app.loadCoachHistory();app.render();
+ assert.match(elements['rb-app'].innerHTML,/My Recruiting History/);assert.match(elements['rb-app'].innerHTML,/No cycles have been archived/);
+ app.UI.pendingDiscordUser=null;assert.match(app.renderMyCommits(),/Log in/);
 });
 
 test('Archive Center accepts a season for CSV classes, keeps it across renders, and scopes it to the class',async()=>{

@@ -43,3 +43,10 @@ test('demotion remains coach after login even with a previous legacy role',async
 test('new accounts default to coach; Discord profile cannot grant a site role',async t=>{
  const {env}=setup();assert.equal((await login(t,env)).accessLevel,'coach');
 });
+test('Discord rename retains previous coach names and replacement history for archived commits',async t=>{
+ const {env,data}=setup({discordId:'coach',username:'Old Coach',displayName:'Former Name',coachNames:['Original Name'],coachHistoryIds:['former-account']});
+ await login(t,env);
+ const user=data.get('discord:user:coach');
+ assert.deepEqual(new Set(user.coachNames),new Set(['old coach','former name','original name','updated coach','new-name']));
+ assert.deepEqual(user.coachHistoryIds,['former-account']);
+});

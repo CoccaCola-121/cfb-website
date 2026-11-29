@@ -17,6 +17,7 @@ test('Rutgers replacement preserves every offer and commit and revokes old team 
  assert.equal((await call()).status,200);
  assert.equal(data.get('team:rutgers').discordId,newId);
  assert.equal(data.get('discord:user:'+newId).team,'Rutgers');
+ assert.deepEqual(data.get('discord:user:'+newId).coachHistoryIds,[oldId]);
  assert.equal(data.get('discord:user:'+oldId).team,'');
  assert.deepEqual(data.get('league:state'),state);
  assert.ok(writes.every(k=>k.startsWith('discord:user:')||k.startsWith('account-replacement:')||k==='team:rutgers'));
@@ -24,9 +25,11 @@ test('Rutgers replacement preserves every offer and commit and revokes old team 
 });
 test('replacement preserves new profile and does not transfer old elevated roles',async()=>{
  const {data,call}=await setup();data.get('discord:user:'+oldId).accessLevel='commissioner';
- data.set('discord:user:'+newId,{discordId:newId,username:'new-name',avatar:'avatar',accessLevel:'coach'});
+ data.get('discord:user:'+oldId).coachHistoryIds=['earlier-account'];
+ data.set('discord:user:'+newId,{discordId:newId,username:'new-name',avatar:'avatar',accessLevel:'coach',coachHistoryIds:['existing-history']});
  assert.equal((await call()).status,200);
  assert.equal(data.get('discord:user:'+newId).username,'new-name');assert.equal(data.get('discord:user:'+newId).accessLevel,'coach');
+ assert.deepEqual(data.get('discord:user:'+newId).coachHistoryIds,['existing-history','earlier-account',oldId]);
 });
 for(const scenario of ['unauthorized','stale owner','other team'])test(scenario+' cannot replace account',async()=>{
  const {data,writes,call}=await setup();

@@ -6,6 +6,7 @@ import {
   setupErrorResponse,
   signSession,
 } from '../../_lib/auth.js';
+import {coachNames} from '../../_lib/coach-history.js';
 
 async function exchangeCode(request, env, code) {
   const url = new URL(request.url);
@@ -65,6 +66,7 @@ export async function onRequestGet({ request, env }) {
       discordId: discord.id,
       username: discord.global_name || discord.username,
       displayName: discord.global_name || discord.username,
+      coachNames: coachNames({...existing,coachNames:[...coachNames(existing),discord.global_name,discord.username]}),
       avatar: discord.avatar || '',
       team: existing && existing.team ? existing.team : '',
       createdAt: existing && existing.createdAt ? existing.createdAt : Date.now(),

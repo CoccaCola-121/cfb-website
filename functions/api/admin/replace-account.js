@@ -29,7 +29,7 @@ export async function onRequestPost({ request, env }) {
   await env.AUTH_KV.put(`account-replacement:${teamKey(team.region)}:${previousDiscordId}:${discordId}`, JSON.stringify({
     team: team.region, previousDiscordId, discordId, actor: admin.discordId, at: now, oldUser, newUser, claim,
   }));
-  await env.AUTH_KV.put(newKey, JSON.stringify({ ...(newUser || { discordId, displayName: oldUser.displayName || oldUser.username || '', accessLevel: 'coach', createdAt: now }), team: team.region, updatedAt: now }));
+  await env.AUTH_KV.put(newKey, JSON.stringify({ ...(newUser || { discordId, displayName: oldUser.displayName || oldUser.username || '', accessLevel: 'coach', createdAt: now }), coachHistoryIds:[...new Set([...(newUser?.coachHistoryIds || []),...(oldUser.coachHistoryIds || []),previousDiscordId])], team: team.region, updatedAt: now }));
   await env.AUTH_KV.put(oldKey, JSON.stringify({ ...oldUser, team: '', updatedAt: now }));
   await writeTeamClaim(env, team.region, discordId);
   return json({ ok: true, team: team.region, discordId });
