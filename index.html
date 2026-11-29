@@ -4866,18 +4866,17 @@ function renderCoachHistory(){
   let html=renderListPageHeading('My Recruiting History','Past commits follow your Discord account across schools.');
   html+='<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
   if(state.archives?.length){
-    html+='<label for="rb-history-cycle" style="display:block;margin-bottom:8px;">Recruiting cycle</label><select class="rb-input" id="rb-history-cycle" style="margin-bottom:12px;">';
+    html+='<label for="rb-history-cycle" style="display:block;margin-bottom:8px;">Recruiting cycle</label><select class="rb-input" id="rb-history-cycle">';
     state.archives.forEach(a=>{html+='<option value="'+escapeHtml(a.id)+'"'+(state.selected===a.id?' selected':'')+'>'+escapeHtml(a.season+' · '+(labels[a.stage] || a.stage))+'</option>';});
     html+='</select>';
   }
   if(!state.archives && !state.loading && !state.error)html+='<button class="rb-btn" id="rb-history-load">Load history</button>';
-  html+='<p style="color:var(--slate);font-size:12px;margin:12px 0 0;">Available archived cycles from the latest 20 seasons. Older records are linked where the saved coach name identifies one account.</p></div>';
+  html+='</div>';
   if(state.loading)return html+'<p role="status">Loading your recruiting history…</p>';
   if(state.error)return html+'<div class="rb-card" role="alert" style="padding:20px;">'+escapeHtml(state.error)+' <button class="rb-btn" id="rb-history-retry">Retry</button></div>';
   if(state.archives && !state.archives.length)return html+'<div class="rb-card" style="padding:24px;">No cycles have been archived yet.</div>';
   if(!state.data)return html;
   if(!state.data.total)return html+'<div class="rb-card" style="padding:24px;">No commits are linked to your coach account in this cycle. Choose another cycle to view more history.</div>';
-  html+='<p>'+state.data.total+' commit'+(state.data.total===1?'':'s')+' across '+state.data.schools.length+' school'+(state.data.schools.length===1?'':'s')+'.</p>';
   html+='<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">'+renderOwnTypeFilter('history',state.data.cycle.stage,state.offerType)+'<input class="rb-input" id="rb-history-search" aria-label="Search recruiting history" placeholder="Search players, schools, positions, or promises" value="'+escapeHtml(state.search)+'"></div>';
   for(const school of state.data.schools){
     html+='<section style="margin-bottom:24px;"><h3 style="display:flex;align-items:center;gap:10px;">'+renderTeamLogo(getTeamBranding(school.team))+'<span>'+escapeHtml(school.team)+' <span style="color:var(--slate);font-size:13px;">('+school.commits.length+')</span></span></h3>';
