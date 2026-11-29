@@ -5028,7 +5028,8 @@ function renderPitchBadge(p){
   if (hsScholarshipTeams(p).length) return '<span class="rb-cpr-pitch-badge rb-cpr-scholarship-badge">SCHOLARSHIP RECRUIT</span>';
   if (recruitingStage() !== 'cpr') return '';
   if (isPitchRecruit(p)) return '<span class="rb-cpr-pitch-badge">PITCH RECRUIT</span>';
-  return NZCFLCprRules.scholarshipRecruit(p, DB.offersByProspect[p.id] || []) ? '<span class="rb-cpr-pitch-badge rb-cpr-scholarship-badge">SCHOLARSHIP RECRUIT</span>' : '';
+  if (NZCFLCprRules.scholarshipRecruit(p)) return '<span class="rb-cpr-pitch-badge rb-cpr-scholarship-badge">SCHOLARSHIP RECRUIT</span>';
+  return NZCFLCprRules.scholarshipRecruit(p, DB.offersByProspect[p.id] || []) ? '<span class="rb-cpr-pitch-badge rb-cpr-scholarship-badge">WALK-ON &middot; SCHOLARSHIP OFFER</span>' : '';
 }
 
 function cprPreviousSchool(p){

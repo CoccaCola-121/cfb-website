@@ -1457,7 +1457,31 @@ test('HS scholarship badges and gold borders apply to active offers on 2-star, 1
  app.DB.offersByProspect.r2=[walkon,rescinded];assert.doesNotMatch(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT|rb-board-offer-scholarship/);
  app.DB.offersByProspect.r2=[scholarship];app.DB.prospects.r2.rank=500;
  assert.doesNotMatch(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT|rb-board-offer-scholarship/);
- app.DB.recruitingStage='cpr';assert.match(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT/);
+ app.DB.recruitingStage='cpr';assert.match(app.renderProspectBoardCard('r2'),/WALK-ON &middot; SCHOLARSHIP OFFER/);
+});
+
+test('CPR board distinguishes scholarship recruits from walk-ons with active scholarship offers',()=>{
+ const {app}=harness();app.DB.recruitingStage='cpr';
+ const player=app.DB.prospects.r2;
+ Object.assign(player,{position:'DL',overall:35,rating:'35/60',offerMode:'values',everScholarship:false});
+ const scholarship={team:'UCLA',text:'UCLA offers DL Morgan Baker\nScholarship'};
+ app.DB.offersByProspect.r2=[scholarship];
+ const before=JSON.stringify(app.DB);
+ assert.match(app.renderProspectBoardCard('r2'),/WALK-ON &middot; SCHOLARSHIP OFFER/);
+ assert.doesNotMatch(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT/);
+ assert.equal(JSON.stringify(app.DB),before);
+ player.everScholarship=true;
+ assert.match(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT/);
+ assert.doesNotMatch(app.renderProspectBoardCard('r2'),/WALK-ON &middot; SCHOLARSHIP OFFER/);
+ player.everScholarship=false;player.overall=50;
+ assert.match(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT/);
+ player.overall=35;player.offerMode='pitch';
+ assert.match(app.renderProspectBoardCard('r2'),/PITCH RECRUIT/);
+ assert.doesNotMatch(app.renderProspectBoardCard('r2'),/WALK-ON &middot; SCHOLARSHIP OFFER/);
+ player.offerMode='values';scholarship.rescinded=true;
+ assert.doesNotMatch(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT|WALK-ON &middot; SCHOLARSHIP OFFER/);
+ app.DB.offersByProspect.r2=[{team:'UCLA',text:'UCLA offers DL Morgan Baker\nWalk-On\nYou can earn a scholarship later.'}];
+ assert.doesNotMatch(app.renderProspectBoardCard('r2'),/SCHOLARSHIP RECRUIT|WALK-ON &middot; SCHOLARSHIP OFFER/);
 });
 
 test('HS offer type defaults by selected recruit and active scholarship offers, with escaped team warning',()=>{
