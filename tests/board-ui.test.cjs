@@ -2332,6 +2332,7 @@ test('personal commit history loads past cycles by account, groups schools and e
  assert.deepEqual(requests,['/api/my-commits/history','/api/my-commits/history?cycle=2064-transfer']);
  let html=app.renderMyCommits();assert.match(html,/My Recruiting History/);assert.match(html,/Former Recruit/);assert.match(html,/Second Recruit/);
  assert.match(html,/2064 · Transfers/);assert.match(html,/2063 · High School/);
+ assert.doesNotMatch(html,/Refresh history|rb-history-refresh|data-own-type-kind="history"/);
  assert.match(html,/archives.html\?cycle=2064-transfer&player=old1/);assert.match(html,/<strong style="color:var\(--gold\);font-weight:800;">I promise you will start\.<\/strong>/);
  assert.doesNotMatch(html,/data-open-prospect|data-rescind-offer|data-edit-offer|data-amend-action/);
  app.setSession({discordId:'fixture',team:'Army'});assert.match(app.renderMyCommits(),/Former Recruit/,'Changing team must retain this coach’s history');
@@ -2352,7 +2353,34 @@ test('personal history ignores stale account and cycle responses and keeps retry
  pending[1].resolve({ok:true,json:async()=>({ok:true,ownerId:'next',cycle:{id:'2063-hs'},schools:[],total:0})});await first;
  assert.equal(app.UI.coachHistory.data.cycle.id,'2064-cpr');
  context.fetch=async()=>({ok:false,json:async()=>({ok:false,error:'Please retry.'})});
- await app.loadCoachHistory('2064-cpr');assert.equal(app.UI.coachHistory.loading,false);assert.match(app.renderCoachHistory(),/Please retry/);assert.match(app.renderCoachHistory(),/rb-history-refresh/);
+ await app.loadCoachHistory('2064-cpr');assert.equal(app.UI.coachHistory.loading,false);assert.match(app.renderCoachHistory(),/Please retry/);assert.match(app.renderCoachHistory(),/rb-history-retry/);
+});
+
+test('personal history combines archived offer types with search independently of the current cycle',()=>{
+ const {app,context,elements}=harness();app.DB.recruitingStage='transfer';app.renderMyCommits();
+ const state=app.UI.coachHistory;
+ state.archives=[{id:'2063-hs',season:2063,stage:'hs'}];state.selected='2063-hs';
+ state.data={cycle:{id:'2063-hs',stage:'hs'},total:3,schools:[{team:'USC',commits:[
+  {id:'r501',name:'Scholarship Player',position:'QB',homestate:'Texas',commitType:'scholarship',offers:[{text:'Scholarship'}]},
+  {id:'r502',name:'Walkon Player',position:'DL',homestate:'Texas',offers:[{text:'USC offers Walkon Player\nWalk-On'}]},
+  {id:'r503',name:'Other Walkon',position:'S',homestate:'Ohio',offers:[{text:'USC offers Other Walkon\nWalk-On'}]}
+ ]}]};
+ const html=app.renderCoachHistory();
+ assert.match(html,/<div class="rb-card"[^>]*><div class="rb-segmented rb-own-type-filter"[\s\S]*?<\/div><input class="rb-input" id="rb-history-search"[^>]*><\/div>/);
+ assert.doesNotMatch(html,/Refresh history|rb-history-refresh/);
+ const cards=[...html.matchAll(/<details[^>]*data-history-commit="1"[^>]*>/g)].map(match=>element(Object.fromEntries([...match[0].matchAll(/([\w-]+)="([^"]*)"/g)].map(attr=>[attr[1],attr[2]]))));
+ const buttons=['','walkon','scholarship'].map(type=>element({'data-own-type-kind':'history','data-own-type':type}));
+ const original=context.document.querySelectorAll;
+ context.document.querySelectorAll=selector=>selector==='[data-history-commit]'?cards:selector==='[data-own-type-kind]'?buttons:original(selector);
+ const search=elements['rb-history-search']=element();app.bindEvents();
+ assert.deepEqual(cards.map(c=>c.style.display),['','','']);
+ buttons[1].onclick();assert.deepEqual(cards.map(c=>c.style.display),['none','','']);
+ search.value=' Texas ';search.oninput();assert.deepEqual(cards.map(c=>c.style.display),['none','','none']);
+ buttons[2].onclick();assert.deepEqual(cards.map(c=>c.style.display),['','none','none']);
+ buttons[0].onclick();assert.deepEqual(cards.map(c=>c.style.display),['','','none']);
+ assert.equal(app.UI.ownTypeFilters?.commits,undefined);
+ state.data.cycle.stage='transfer';state.offerType='walkon';search.value='';search.oninput();
+ assert.deepEqual(cards.map(c=>c.style.display),['','','']);assert.doesNotMatch(app.renderCoachHistory(),/data-own-type-kind="history"/);
 });
 
 test('personal history supports signed-in coaches without a school and displays empty cycles clearly',async()=>{

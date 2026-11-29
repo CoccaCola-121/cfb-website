@@ -4286,9 +4286,8 @@ function visitLineForOffer(row){
   '</div>';
 }
 
-function renderOwnTypeFilter(kind){
-  if(recruitingStage()==='transfer')return '';
-  const value=(UI.ownTypeFilters || {})[kind] || '';
+function renderOwnTypeFilter(kind,stage=recruitingStage(),value=(UI.ownTypeFilters || {})[kind] || ''){
+  if(stage==='transfer')return '';
   return '<div class="rb-segmented rb-own-type-filter" aria-label="Offer type">'+[['','All'],['walkon','Walk-On'],['scholarship','Scholarship']].map(([type,label])=>'<button type="button" data-own-type-kind="'+kind+'" data-own-type="'+type+'" aria-pressed="'+(value===type)+'">'+label+'</button>').join('')+'</div>';
 }
 function otherScholarshipTeams(p){
@@ -4829,7 +4828,7 @@ function coachHistoryOwner(){return SESSION?.discordId || UI.pendingDiscordUser?
 function coachHistoryState(){
   const owner=coachHistoryOwner();
   if(!UI.coachHistory || UI.coachHistory.owner!==owner){
-    UI.coachHistory={owner,archives:null,selected:'',data:null,loading:false,error:'',request:0,search:''};
+    UI.coachHistory={owner,archives:null,selected:'',data:null,loading:false,error:'',request:0,search:'',offerType:''};
     UI.myCommitsTab=SESSION?'current':'history';
   }
   return UI.coachHistory;
@@ -4871,20 +4870,23 @@ function renderCoachHistory(){
     state.archives.forEach(a=>{html+='<option value="'+escapeHtml(a.id)+'"'+(state.selected===a.id?' selected':'')+'>'+escapeHtml(a.season+' · '+(labels[a.stage] || a.stage))+'</option>';});
     html+='</select>';
   }
-  html+='<button class="rb-btn" id="rb-history-refresh"'+(state.loading?' disabled':'')+'>'+(state.archives?'Refresh history':'Load history')+'</button>';
+  if(!state.archives && !state.loading && !state.error)html+='<button class="rb-btn" id="rb-history-load">Load history</button>';
   html+='<p style="color:var(--slate);font-size:12px;margin:12px 0 0;">Available archived cycles from the latest 20 seasons. Older records are linked where the saved coach name identifies one account.</p></div>';
   if(state.loading)return html+'<p role="status">Loading your recruiting history…</p>';
-  if(state.error)return html+'<div class="rb-card" role="alert" style="padding:20px;">'+escapeHtml(state.error)+'</div>';
+  if(state.error)return html+'<div class="rb-card" role="alert" style="padding:20px;">'+escapeHtml(state.error)+' <button class="rb-btn" id="rb-history-retry">Retry</button></div>';
   if(state.archives && !state.archives.length)return html+'<div class="rb-card" style="padding:24px;">No cycles have been archived yet.</div>';
   if(!state.data)return html;
   if(!state.data.total)return html+'<div class="rb-card" style="padding:24px;">No commits are linked to your coach account in this cycle. Choose another cycle to view more history.</div>';
-  html+='<p>'+state.data.total+' commit'+(state.data.total===1?'':'s')+' across '+state.data.schools.length+' school'+(state.data.schools.length===1?'':'s')+'.</p><input class="rb-input" id="rb-history-search" aria-label="Search recruiting history" placeholder="Search players, schools, positions, or promises" value="'+escapeHtml(state.search)+'" style="margin-bottom:16px;">';
+  html+='<p>'+state.data.total+' commit'+(state.data.total===1?'':'s')+' across '+state.data.schools.length+' school'+(state.data.schools.length===1?'':'s')+'.</p>';
+  html+='<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">'+renderOwnTypeFilter('history',state.data.cycle.stage,state.offerType)+'<input class="rb-input" id="rb-history-search" aria-label="Search recruiting history" placeholder="Search players, schools, positions, or promises" value="'+escapeHtml(state.search)+'"></div>';
   for(const school of state.data.schools){
     html+='<section style="margin-bottom:24px;"><h3 style="display:flex;align-items:center;gap:10px;">'+renderTeamLogo(getTeamBranding(school.team))+'<span>'+escapeHtml(school.team)+' <span style="color:var(--slate);font-size:13px;">('+school.commits.length+')</span></span></h3>';
     for(const p of school.commits){
-      const search=[school.team,p.name,p.position,p.homestate,...p.offers.map(o=>o.text)].join(' ').toLowerCase();
+      const promiseSearch=p.offers.flatMap(o=>cleanDisplayPromises(o).map(pr=>[pr.text,titleForPromise(o,pr),pr.category].filter(Boolean).join(' ').replace(/_/g,' '))).join(' ');
+      const search=[school.team,p.rank,p.name,p.position,p.homestate,p.hometown,promiseSearch,...p.offers.map(o=>o.text)].join(' ').toLowerCase();
+      const type=['scholarship','walkon'].includes(p.commitType)?p.commitType:NZCFLAutoCommits.offerKind({recruitingStage:state.data.cycle.stage},p,p.offers[0]);
       const href='/archives.html?cycle='+encodeURIComponent(state.data.cycle.id)+'&player='+encodeURIComponent(p.id);
-      html+='<details class="rb-card" data-history-commit="1" data-search="'+escapeHtml(search)+'" style="padding:14px 18px;margin-bottom:10px;"><summary style="cursor:pointer;"><strong>'+escapeHtml(p.name)+'</strong> <span class="rb-mono" style="color:var(--slate);">'+escapeHtml([p.position,p.rating,p.homestate].filter(Boolean).join(' · '))+'</span></summary><p><a href="'+href+'" target="_blank" rel="noopener noreferrer">View archived player</a></p>';
+      html+='<details class="rb-card" data-history-commit="1" data-own-offer-type="'+type+'" data-search="'+escapeHtml(search)+'" style="padding:14px 18px;margin-bottom:10px;"><summary style="cursor:pointer;"><strong>'+escapeHtml(p.name)+'</strong> <span class="rb-mono" style="color:var(--slate);">'+escapeHtml([p.position,p.rating,p.homestate].filter(Boolean).join(' · '))+'</span></summary><p><a href="'+href+'" target="_blank" rel="noopener noreferrer">View archived player</a></p>';
       for(const offer of p.offers){
         if(state.data.cycle.stage!=='transfer')html+='<div style="margin:12px 0;">'+renderPromiseChips([offer])+'</div>';
         html+='<div style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6;">'+formatOfferText(offer.text,cleanDisplayPromises(offer))+'</div>';
@@ -6780,9 +6782,10 @@ function bindEvents(){
 
   document.querySelectorAll('[data-own-type-kind]').forEach(function(button){button.onclick=function(){
     const kind=button.getAttribute('data-own-type-kind');
-    UI.ownTypeFilters=UI.ownTypeFilters || {};UI.ownTypeFilters[kind]=button.getAttribute('data-own-type');
+    if(kind==='history')coachHistoryState().offerType=button.getAttribute('data-own-type');
+    else{UI.ownTypeFilters=UI.ownTypeFilters || {};UI.ownTypeFilters[kind]=button.getAttribute('data-own-type');}
     document.querySelectorAll('[data-own-type-kind]').forEach(function(item){if(item.getAttribute('data-own-type-kind')===kind)item.setAttribute('aria-pressed',String(item===button));});
-    applyPositionListFilters(kind);
+    if(kind==='history')applyHistoryFilters();else applyPositionListFilters(kind);
   };});
   const otherScholarshipFilter=document.getElementById('rb-other-scholarship-filter');
   if(otherScholarshipFilter)otherScholarshipFilter.onchange=function(){UI.otherScholarshipFilter=otherScholarshipFilter.value;applyPositionListFilters('offers');};
@@ -6927,12 +6930,15 @@ function bindEvents(){
   const pastCommits=document.getElementById('rb-commits-history');
   if(pastCommits)pastCommits.onclick=()=>{const state=coachHistoryState();UI.myCommitsTab='history';render();if(!state.archives && !state.loading)void loadCoachHistory();};
   const historyCycle=document.getElementById('rb-history-cycle');
-  if(historyCycle)historyCycle.onchange=()=>{coachHistoryState().search='';void loadCoachHistory(historyCycle.value);};
-  const historyRefresh=document.getElementById('rb-history-refresh');
-  if(historyRefresh)historyRefresh.onclick=()=>loadCoachHistory(undefined,true);
+  if(historyCycle)historyCycle.onchange=()=>{const state=coachHistoryState();state.search='';state.offerType='';void loadCoachHistory(historyCycle.value);};
+  for(const id of ['rb-history-load','rb-history-retry']){const button=document.getElementById(id);if(button)button.onclick=()=>loadCoachHistory(undefined,true);}
   const historySearch=document.getElementById('rb-history-search');
+  function applyHistoryFilters(){
+    const state=coachHistoryState(),query=state.search.toLowerCase().trim(),type=state.data?.cycle.stage==='transfer'?'':state.offerType;
+    document.querySelectorAll('[data-history-commit]').forEach(card=>{card.style.display=(!type || card.getAttribute('data-own-offer-type')===type) && (card.getAttribute('data-search') || '').includes(query)?'':'none';});
+  }
   if(historySearch){
-    historySearch.oninput=()=>{const query=historySearch.value.toLowerCase().trim();coachHistoryState().search=historySearch.value;document.querySelectorAll('[data-history-commit]').forEach(card=>{card.style.display=(card.getAttribute('data-search') || '').includes(query)?'':'none';});};
+    historySearch.oninput=()=>{coachHistoryState().search=historySearch.value;applyHistoryFilters();};
     historySearch.oninput();
   }
   applyPositionListFilters(UI.view==='teamoffers'?'teamoffers':'offers');
