@@ -64,7 +64,21 @@ export async function legacyArchiveCoaches(env,archiveId,payload){
   return owners;
 }
 
-export function personalArchive(payload,user,legacyOwners=new Map()){
+function archivedHighSchoolRank(player,id){
+  const rank=Number(player.rank);
+  if(Number.isSafeInteger(rank) && rank>0)return rank;
+  // High school prospect IDs were created from the original recruit rank,
+  // including in older snapshots that omitted the separate rank field.
+  const saved=Number(String(id).match(/^r([1-9]\d*)$/)?.[1]);
+  return Number.isSafeInteger(saved)?saved:null;
+}
+function archivedOverall(player){
+  const value=player.overall ?? String(player.rating || '').split('/')[0];
+  const overall=String(value).trim()?Number(value):NaN;
+  return Number.isFinite(overall) && overall>=0?overall:-Infinity;
+}
+
+export function personalArchive(payload,user,legacyOwners=new Map(),stage=''){
   const ids=new Set([String(user.discordId),...(user.coachHistoryIds || []).map(String)]),schools=new Map();
   for(const [id,player] of Object.entries(payload.prospects || {})){
     if(!player.commitTeam)continue;
@@ -75,9 +89,11 @@ export function personalArchive(payload,user,legacyOwners=new Map()){
     if(!offers.length)continue;
     const key=teamKey(player.commitTeam);
     if(!schools.has(key))schools.set(key,{team:player.commitTeam,commits:[]});
-    schools.get(key).commits.push({...player,id,offers});
+    const commit={...player,id,offers};
+    if(stage==='hs')commit.rank=archivedHighSchoolRank(player,id);
+    schools.get(key).commits.push(commit);
   }
   const result=[...schools.values()].sort((a,b)=>a.team.localeCompare(b.team));
-  for(const school of result)school.commits.sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity) || a.name.localeCompare(b.name));
+  for(const school of result)school.commits.sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity) || (stage==='hs'?archivedOverall(b)-archivedOverall(a):0) || a.name.localeCompare(b.name));
   return result;
 }

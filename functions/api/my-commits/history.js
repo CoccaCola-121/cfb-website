@@ -16,7 +16,7 @@ export async function onRequestGet({request,env}){
     if(!rows.results.length)return json({ok:false,error:'This cycle is no longer archived.'},{status:404,headers});
     const first=rows.results[0],payload=JSON.parse(rows.results.map(row=>row.content).join(''));
     const owners=await legacyArchiveCoaches(env,id,payload);
-    const schools=personalArchive(payload,user,owners);
+    const schools=personalArchive(payload,user,owners,first.stage);
     return json({ok:true,ownerId:user.discordId,cycle:{id,season:first.season,stage:first.stage,savedAt:first.saved_at},schools,total:schools.reduce((n,s)=>n+s.commits.length,0)},{headers});
   }catch(error){
     if(!id && String(error.message).includes('no such table'))return json({ok:true,ownerId:user.discordId,archives:[],retention:20},{headers});

@@ -70,6 +70,40 @@ test('history requires authentication and handles empty, invalid and removed cyc
  assert.equal((await f.call('2060-hs')).status,404);
 });
 
+test('archived high school commits use numeric saved ranks, recover legacy ranks, then fall back to overall',async t=>{
+ const {env,call}=fixture(t);
+ const players=[
+  {id:'r40',name:'Alpha',rank:0,rating:'60/80'},
+  {id:'r10',name:'Beta',rating:'50/70'},
+  {id:'r2',name:'Zulu',rating:'40/60'},
+  {id:'r99',name:'Explicit rank',rank:'5',rating:'80/90'},
+  {id:'legacy-low',name:'A lower overall',rating:'32/99'},
+  {id:'legacy-high',name:'Z higher overall',rating:'48/55'},
+  {id:'legacy-numeric',name:'Numeric overall',overall:42,rating:'30/60'},
+  {id:'legacy-blank',name:'A missing rating',rating:''},
+  {id:'legacy-invalid',name:'B invalid rating',rating:'unknown'},
+ ];
+ const snapshot={prospects:Object.fromEntries(players.map(p=>[p.id,{...p,position:'QB',commitTeam:'USC'}])),offers:Object.fromEntries(players.map(p=>[p.id,[{team:'USC',coachDiscordId:A,text:'Scholarship'}]]))};
+ const before=structuredClone(snapshot);
+ await writeArchive(env.LEAGUE_DB,{season:2063,stage:'hs',sourceVersion:1,payload:snapshot});
+ const result=await call('2063-hs');assert.equal(result.status,200);
+ const commits=result.data.schools[0].commits;
+ assert.deepEqual(commits.map(p=>p.id),['r2','r99','r10','r40','legacy-high','legacy-numeric','legacy-low','legacy-blank','legacy-invalid']);
+ assert.deepEqual(commits.slice(0,4).map(p=>p.rank),[2,5,10,40]);
+ assert.deepEqual(snapshot,before);
+ const stored=await env.LEAGUE_DB.prepare('SELECT content FROM recruiting_archive_chunks WHERE archive_id=? ORDER BY part').bind('2063-hs').all();
+ assert.deepEqual(JSON.parse(stored.results.map(r=>r.content).join('')),before,'Rank recovery must not rewrite the archive');
+});
+
+for(const stage of ['cpr','transfer'])test(stage+' history does not treat roster IDs as high school ranks',async t=>{
+ const {env,call}=fixture(t);
+ const snapshot={prospects:{r20:{id:'r20',name:'Alpha',commitTeam:'USC',rating:'40/60'},r2:{id:'r2',name:'Zulu',commitTeam:'USC',rating:'80/90'}},offers:{r20:[{team:'USC',coachDiscordId:A}],r2:[{team:'USC',coachDiscordId:A}]}};
+ await writeArchive(env.LEAGUE_DB,{season:2064,stage,sourceVersion:1,payload:snapshot});
+ const result=await call('2064-'+stage);
+ assert.deepEqual(result.data.schools[0].commits.map(p=>p.id),['r20','r2']);
+ assert.equal(result.data.schools[0].commits[0].rank,undefined);
+});
+
 test('new archives keep stable offer identity and only resolve unique legacy coach names',async t=>{
  const {env}=fixture(t),input=payload();
  const state={prospects:input.prospects,offersByProspect:input.offers};
