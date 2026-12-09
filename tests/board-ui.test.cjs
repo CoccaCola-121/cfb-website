@@ -2207,6 +2207,45 @@ test('watchlist offer switch separates own active offers from unoffered and resc
  assert.deepEqual(Array.from(app.visibleBoardProspectIds(thread)),['none','rescinded','other']);
 });
 
+test('HS watchlist recruit types classify all top-500 players and scholarship offers without requiring walk-on offers',()=>{
+ const {app}=harness();app.UI.view='watchlist';app.DB.recruitingStage='hs';app.UI.boardCommitFilter='all';app.UI.watchlistLoaded=true;
+ const ranks=[1,500,501,502,503,504,505];
+ app.DB.prospects=Object.fromEntries(ranks.map(rank=>['r'+rank,{id:'r'+rank,rank,name:'Recruit '+rank,position:'DL'}]));
+ app.UI.watchlistIds=ranks.map(rank=>'r'+rank);
+ app.DB.offersByProspect={
+  r500:[{team:'USC',text:'Walk-On'}],
+  r501:[{team:'USC',text:'Scholarship'},{team:'Michigan State',text:'Walk-On'}],
+  r503:[{team:'Michigan State',text:'Walk-On'}],
+  r504:[{team:'USC',text:'Scholarship',rescinded:true}],
+  r505:[{team:'Michigan State',text:'Scholarship'}]
+ };
+ for(const [filter,expected] of [['scholarship',['r1','r500','r501','r505']],['walkon',['r502','r503','r504']],['',ranks.map(rank=>'r'+rank)]]){
+  app.UI.hsOfferTypeFilter=filter;
+  const html=app.renderWatchlist();assert.deepEqual(prospectIDs(html),expected);
+  assert.match(html,/aria-label="Recruit type"/);assert.doesNotMatch(html,/id="rb-offer-all-shown"/);
+ }
+ app.UI.hsOfferTypeFilter='scholarship';app.UI.watchlistOfferFilter='inactive';
+ assert.deepEqual(prospectIDs(app.renderWatchlist()),['r1','r500']);
+ app.UI.watchlistOfferFilter='active';assert.deepEqual(prospectIDs(app.renderWatchlist()),['r501','r505']);
+ app.UI.watchlistOfferFilter='all';app.UI.boardOfferFilter='unoffered';
+ assert.deepEqual(prospectIDs(app.renderWatchlist()),['r1']);
+ app.UI.boardOfferFilter='all';app.UI.hsOfferTypeFilter='walkon';app.DB.offersByProspect.r501[0].rescinded=true;
+ assert.deepEqual(prospectIDs(app.renderWatchlist()),['r501','r502','r503','r504']);
+});
+
+test('HS board offer-type filters retain their existing behavior and have no Offer all button',()=>{
+ const {app}=harness();app.UI.view='thread';app.DB.recruitingStage='hs';app.UI.boardCommitFilter='all';
+ app.DB.prospects={r501:{id:'r501',rank:501,name:'Both offers',position:'DL'},r502:{id:'r502',rank:502,name:'No offers',position:'DL'}};
+ app.DB.offersByProspect={r501:[{team:'USC',text:'Scholarship'},{team:'Michigan State',text:'Walk-On'}]};
+ const thread={id:'hs',title:'2 Star Recruiting Board',stars:2,prospectIds:['r501','r502']};
+ for(const filter of ['scholarship','walkon']){
+  app.UI.hsOfferTypeFilter=filter;const html=app.renderThreadProspectList(thread);
+  assert.deepEqual(prospectIDs(html),['r501']);assert.match(html,/aria-label="Active offer type from any team"/);
+  assert.doesNotMatch(html,/id="rb-offer-all-shown"/);
+ }
+ for(const stars of [3,4,5])assert.doesNotMatch(app.renderThreadProspectList({...thread,stars}),/data-hs-offer-type/);
+});
+
 test('My Offers switch partitions active, rescinded, and committed offers',()=>{
  const {app}=harness();app.setSession({team:'Michigan State'});
  app.DB.prospects={};app.DB.offersByProspect={};
