@@ -5,6 +5,15 @@ import {queueLeagueBackup} from '../../_lib/backup.js';
 import '../../../watchlist-scope.js';
 import '../../../cpr-rules.js';
 
+function sameRosterPlayer(row,player){
+ // A replacement class file can already contain the new name while the released
+ // board still has the old one. Rank/position are checked by the caller; require
+ // matching ratings when names differ, and never cross conflicting player IDs.
+ if(row.exportPlayerId!=null && player.exportPlayerId!=null && String(row.exportPlayerId)!==String(player.exportPlayerId))return false;
+ if(globalThis.NZCFLCprRules.playerNames(player).some(name=>globalThis.NZCFLCprRules.matchesName(row,name)))return true;
+ return ['overall','potential'].every(key=>row[key]!=null && row[key]!=='' && player[key]!=null && player[key]!=='' && Number.isFinite(Number(row[key])) && Number(row[key])===Number(player[key]));
+}
+
 export async function onRequestPost({request,env,waitUntil}){
  const user=await getCurrentUser(request,env);
  if(!user || accessLevel(env,user)!=='commissioner')return json({ok:false,error:'Commissioner access required.'},{status:403});
@@ -21,11 +30,12 @@ export async function onRequestPost({request,env,waitUntil}){
    if(player.name===name)return json({ok:true,state,changed:false});
    if(player.name!==body.expectedName)return json({ok:false,error:'This player was renamed by someone else. Close this window and refresh before trying again.'},{status:409});
    const rows=(state.fullRoster || []).filter(p=>String(p.rank)===String(player.rank) && p.position===player.position);
-   if(rows.length>1 || rows.length===1 && !globalThis.NZCFLCprRules.matchesName(rows[0],player.name))return json({ok:false,error:'The roster identity changed. Refresh before renaming.'},{status:409});
+   if(rows.length>1 || rows.length===1 && !sameRosterPlayer(rows[0],player))return json({ok:false,error:'The roster identity changed. Refresh before renaming.'},{status:409});
    const next=structuredClone(state),oldName=player.name;
+   const aliases=[...new Set([player,...rows].flatMap(p=>globalThis.NZCFLCprRules.playerNames(p)))];
    const rename=p=>{
     p.originalName ??= p.name;
-    p.previousNames=[...new Set([...(p.previousNames || []),p.name])];
+    p.previousNames=[...new Set([...(p.previousNames || []),...aliases])];
     p.name=name;
    };
    rename(next.prospects[body.prospectId]);

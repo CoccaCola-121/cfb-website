@@ -60,6 +60,46 @@ test('rename rejects unauthorized, invalid, stale-name and different-cycle reque
  assert.deepEqual(await readTransactionalState(f.db),f.seed);
 });
 
+test('rename reconciles a renamed class file with an already released player without changing offers or watchlists',async t=>{
+ const f=await fixture(t);
+ const current=await readTransactionalState(f.db);
+ current.fullRoster[0].name='Coca Cola®';
+ current.fullRoster.push({rank:2,name:'Another Player',position:'QB',overall:50,potential:70});
+ await writeTransactionalState(f.db,current,current);
+ const cycleKey=globalThis.NZCFLWatchlistScope.key(current),initialKey=classKey(current),initialScope=globalThis.NZCFLWatchlistScope.identity(current);
+ await flag({env:f.env,request:await f.request({cycleKey,prospectId:'r1',flagged:true},'coach')});
+ const result=await f.call({cycleKey});assert.equal(result.status,200,result.error);
+ assert.equal(result.state.prospects.r1.name,'Coca Cola®');assert.equal(result.state.fullRoster[0].name,'Coca Cola®');
+ assert.equal(result.state.prospects.r1.originalName,'Original Player');assert.equal(result.state.fullRoster[0].originalName,'Coca Cola®');
+ assert.deepEqual(result.state.fullRoster[1],current.fullRoster[1]);
+ assert.deepEqual(result.state.offersByProspect,current.offersByProspect);
+ assert.deepEqual(result.state.conditionalRescinds,current.conditionalRescinds);
+ assert.equal((await readLeagueState(f.env)).prospects.r1.commitTeam,'USC');
+ assert.equal(result.state.manualCommitOverrides.r1.name,'Coca Cola®');assert.equal(result.state.threads[0].title,'Coca Cola®');
+ assert.equal(classKey(result.state),initialKey);assert.equal(globalThis.NZCFLWatchlistScope.key(result.state),cycleKey);
+ assert.equal(globalThis.NZCFLWatchlistScope.identity(result.state),initialScope);
+ const flags=await watchlist({env:f.env,request:await f.request({},'coach','GET')});assert.deepEqual((await flags.json()).ids,['r1']);
+ const next=await f.call({cycleKey,expectedName:'Coca Cola®',name:'Søren Muñoz'});assert.equal(next.status,200,next.error);
+ for(const p of [next.state.prospects.r1,next.state.fullRoster[0]])for(const name of ['Original Player','Coca Cola®','Søren Muñoz'])assert.equal(globalThis.NZCFLCprRules.matchesName(p,name),true);
+});
+
+test('rename still rejects ambiguous or conflicting roster identities',async t=>{
+ for(const conflict of ['duplicate','overall','potential','missing ratings','player ID'])await t.test(conflict,async t=>{
+  const f=await fixture(t),current=await readTransactionalState(f.db);
+  const row=current.fullRoster[0];row.name='Different Name';
+  if(conflict==='duplicate')current.fullRoster.push({...row});
+  if(conflict==='overall')row.overall++;
+  if(conflict==='potential')row.potential++;
+  if(conflict==='missing ratings'){delete row.overall;delete row.potential;}
+  if(conflict==='player ID'){row.exportPlayerId=1;current.prospects.r1.exportPlayerId=2;}
+  await writeTransactionalState(f.db,current,current);
+  const before=await readTransactionalState(f.db);
+  const result=await f.call({cycleKey:globalThis.NZCFLWatchlistScope.key(before)});
+  assert.equal(result.status,409);assert.match(result.error,/roster identity/);
+  assert.deepEqual(await readTransactionalState(f.db),before);
+ });
+});
+
 test('rename retries a concurrent offer save without losing offers or overwriting another rename',async t=>{
  const f=await fixture(t);
  f.db.beforeBatch=async()=>{f.db.beforeBatch=null;const current=await readTransactionalState(f.db);current.offersByProspect.r1.push({id:'concurrent',team:'UCLA',text:'Scholarship'});await writeTransactionalState(f.db,current,current);};
