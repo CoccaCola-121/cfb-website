@@ -42,7 +42,8 @@ export function extractCprMetadata(data, roster){
   }
   const matches=[]; const unmatched=[]; const ambiguous=[];
   for (const row of roster) {
-    const candidates=(index.get(normalize(row.name)+'|'+row.position)||[]).filter(({rating})=>Number(rating.ovr)===Number(row.overall) && Number(rating.pot)===Number(row.potential));
+    const names=[row.name,row.originalName,...(row.previousNames || [])].filter(Boolean);
+    const candidates=[...new Set(names.flatMap(name=>index.get(normalize(name)+'|'+row.position)||[]))].filter(({rating})=>Number(rating.ovr)===Number(row.overall) && Number(rating.pot)===Number(row.potential));
     if (candidates.length!==1) { (candidates.length ? ambiguous : unmatched).push(row.name); continue; }
     matches.push({rank:row.rank,name:row.name,...playerMetadata(candidates[0].p,season,teams)});
   }

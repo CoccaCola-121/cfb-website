@@ -2,7 +2,7 @@ import {cprHomeStates2064} from './cpr-home-states-2064.js';
 
 const homes=new Map(cprHomeStates2064.map(([id,name,position,overall,potential,homestate])=>[id,{name,position,overall,potential,homestate}]));
 function matches(player,source){
-  return source && player.metadataSeason===2064 && player.name===source.name &&
+  return source && player.metadataSeason===2064 && (player.originalName ?? player.name)===source.name &&
     player.position===source.position && player.overall===source.overall && player.potential===source.potential;
 }
 

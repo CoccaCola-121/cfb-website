@@ -9,7 +9,9 @@
     const header=String(offer.text || '').trim().split(/\r?\n/).filter(line=>line.trim()).slice(0,5);
     return header.some(line=>/^(?:scholarship|scholarship offer)\s*[.!:]?$/i.test(line.replace(/[*_`]/g,'').trim()) || /\boffers?\b.*\bscholarship\b/i.test(line));
   }
-  const normalize = value => String(value || '').trim().replace(/\s+/g,' ').toLowerCase();
+  const normalize = value => String(value || '').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+  const playerNames = player => [...new Set([player.name,player.originalName,...(player.previousNames || [])].filter(name=>typeof name==='string' && name.trim()))];
+  const matchesName = (player,name) => playerNames(player).some(value=>normalize(value)===normalize(name));
   function qualify(player){ return player.everScholarship === true || (Object.hasOwn(thresholds,player.position) && player.overall >= thresholds[player.position]); }
   function leaders(roster){
     const best = {};
@@ -21,7 +23,7 @@
   }
   function createMatcher(roster){
     const index = new Map();
-    roster.forEach(p=>{const key=playerKey(p); const rows=index.get(key) || []; rows.push(p); index.set(key,rows);});
+    roster.forEach(p=>{for(const key of new Set(playerNames(p).map(name=>playerKey({...p,name})))){const rows=index.get(key) || []; rows.push(p); index.set(key,rows);}});
     return input=>{
       const matches=index.get(playerKey(input)) || [];
       if (matches.length!==1) throw Error(matches.length ? 'Multiple CSV players match these details. Ask a commissioner to resolve the duplicate.' : 'No free agent in the uploaded CSV matches that name, position, overall and potential.');
@@ -34,7 +36,7 @@
     const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const name = normalize(input.name);
     const position = String(input.position || '').trim().toUpperCase();
-    let matches = roster.filter(p => name ? normalize(p.name) === name : new RegExp('(?:^|[^a-z0-9])' + escape(normalize(p.name)) + '(?=$|[^a-z0-9])','i').test(header));
+    let matches = roster.filter(p => name ? matchesName(p,name) : playerNames(p).some(value=>new RegExp('(?:^|[^a-z0-9])' + escape(normalize(value)) + '(?=$|[^a-z0-9])','i').test(header)));
     if (position) matches = matches.filter(p=>p.position===position);
     if (matches.length > 1 && !position) {
       const positions = Object.keys(thresholds).filter(pos=>new RegExp('(?:^|[^a-z])' + pos + '(?:$|[^a-z])','i').test(header));
@@ -43,5 +45,5 @@
     if (matches.length !== 1) throw Error(matches.length ? 'More than one player matches. Enter the player name and position below.' : 'No matching free agent found in the CSV. Enter the player name and position below.');
     return matches[0];
   }
-  root.NZCFLCprRules = Object.freeze({thresholds,scholarshipCutoffs,scholarshipRecruit,scholarshipOffer,qualify,leaders,match,createMatcher,resolveOffer});
+  root.NZCFLCprRules = Object.freeze({thresholds,scholarshipCutoffs,scholarshipRecruit,scholarshipOffer,qualify,leaders,match,createMatcher,resolveOffer,playerNames,matchesName});
 })(globalThis);

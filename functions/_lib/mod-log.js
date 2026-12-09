@@ -45,6 +45,7 @@ if(!n)out.push('Deleted offer: '+o.team+' → '+name);else if(!same(o,n))out.pus
   const state=await readLeagueState(env),p=state?.prospects?.[body.prospectId];
   return {action:'Removed player thread',details:[p?`${p.name} · ${p.position} (${body.prospectId})`:String(body.prospectId)]};
  }
+ if(path==='/api/players/rename')return {action:'Renamed player',details:[String(body.prospectId)+': '+String(body.expectedName || '')+' → '+String(body.name || '').trim()]};
  if(path==='/api/admin/team-branding'){
   const before=await env.AUTH_KV.get('teams:extra','json') || [],after=body.teams || [],out=[];
   for(const t of before)if(!after.some(n=>n.region===t.region))out.push('Removed team: '+t.region);

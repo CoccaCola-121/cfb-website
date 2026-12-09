@@ -10,7 +10,7 @@ const targets=[
   {exportPlayerId:214606,name:'Andrew Hall',position:'S',overall:50,potential:69,grade:'JR',yearsLeft:2,homestate:'Oklahoma',previousTeam:'Ohio State'},
 ];
 const fixedValues=()=>({location:0.5,winning:0.1,playingTime:1,coach:0.5,proPotential:0.1,prestige:0.1,education:0.1,campus:0.1,tradition:0.1});
-const samePlayer=(p,target)=>p?.exportPlayerId===target.exportPlayerId && p.name===target.name && p.position===target.position && p.overall===target.overall && p.potential===target.potential && p.metadataSeason===2064;
+const samePlayer=(p,target)=>p?.exportPlayerId===target.exportPlayerId && (p.originalName ?? p.name)===target.name && p.position===target.position && p.overall===target.overall && p.potential===target.potential && p.metadataSeason===2064;
 
 export function addNovemberCprPlayers(state,now=Date.now()){
   if(state?.recruitingStage!=='cpr' || state.watchlistCycleId!==cycle || !state.wave1Released)return null;

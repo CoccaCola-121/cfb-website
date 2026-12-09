@@ -169,15 +169,15 @@ export function applyDiscordCommits(state, commits) {
     if (state.recruitingStage === 'transfer' || commit.pitch && state.recruitingStage === 'cpr') {
       const start = Math.min(...(state.threads || []).map(t => Number(t.createdAt)).filter(Number.isFinite));
       if (!Number.isFinite(Date.parse(commit.timestamp)) || Date.parse(commit.timestamp) < start) return;
-      const matches = Object.values(prospects).filter(p => p.name && p.name.toLowerCase() === String(commit.name || '').toLowerCase());
+      const matches = Object.values(prospects).filter(p => globalThis.NZCFLCprRules.matchesName(p,commit.name));
       prospect = matches.length === 1 && (!commit.pitch || matches[0].offerMode==='pitch') ? matches[0] : null;
-    } else if (prospect && commit.name && prospect.name.toLowerCase() !== commit.name.toLowerCase()) prospect = null;
+    } else if (prospect && commit.name && !globalThis.NZCFLCprRules.matchesName(prospect,commit.name)) prospect = null;
     if(prospect && commit.position && String(prospect.position || '').toUpperCase()!==commit.position)prospect=null;
     // Discord CPR sequence numbers are not the uploaded roster's rank/ID.
     // Resolve only an unambiguous name + position; never trust a colliding number.
     if(!prospect && commit.stage==='cpr' && !commit.pitch && commit.position){
       const normalize=value=>String(value || '').trim().replace(/\s+/g,' ').toLowerCase();
-      const matches=Object.values(prospects).filter(p=>normalize(p.name)===normalize(commit.name) && normalize(p.position)===normalize(commit.position));
+      const matches=Object.values(prospects).filter(p=>globalThis.NZCFLCprRules.matchesName(p,commit.name) && normalize(p.position)===normalize(commit.position));
       if(matches.length===1)prospect=matches[0];
     }
     if (prospect && seen.has(prospect.id)) return;

@@ -125,7 +125,7 @@ let UI = { view: 'feed', threadId: null, showSubmitModal: false, submitting: fal
            threadSlug: '', teamCommitsTeam: '', teamCommitsSlug: '', teamOffersTeam: '', teamOffersSlug: '', teamCommitsReturn: null,
            brandingStatus: null, brandingError: null, conditionalError: null, conditionalStatus: null,
            massRescindError: null, massRescindStatus: null, pendingMassRescind: null,
-           pendingMassRescindFinal: null, pendingSingleRescind: null, pendingUpgrade: null, headerEdit: null, missingPitchEdit: null,
+           pendingMassRescindFinal: null, pendingSingleRescind: null, pendingUpgrade: null, headerEdit: null, missingPitchEdit: null, playerRename: null,
            backupStatus: null, backupError: null, backingUp: false,
            teamAdminModal: null, brandingFileName: '', adminActionStatus: null, adminActionError: null,
            commitOverrideRank: '', commitOverrideTeam: '', commitOverrideStatus: null, commitOverrideError: null,
@@ -1077,7 +1077,7 @@ async function syncLeagueState(renderAfter, options){
     const hadSyncError=!!UI.leagueSyncError;UI.leagueSyncError='';UI.leagueVerified=true;
     UI.strongStorage=data.storage==='d1';
     const changed = mergeLeagueState(data.state);
-    if ((changed || hadSyncError) && renderAfter && !UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit) render();
+    if ((changed || hadSyncError) && renderAfter && !UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit && !UI.playerRename) render();
     return changed;
   } catch (e) {
     UI.leagueSyncError='The board could not refresh. You may be viewing an older recruiting cycle.';
@@ -1269,6 +1269,7 @@ function prospectFromRosterRow(p, id){
     id: id,
     rank: p.rank,
     name: p.name,
+    ...(p.originalName?{originalName:p.originalName,previousNames:p.previousNames || []}:{}),
     position: p.position,
     rating: p.rating,
     overall: p.overall || 0,
@@ -1801,11 +1802,11 @@ function commitCellValue(value){
 function findProspectFromSheetRow(row, rankIdx, nameIdx){
   const rank = parseInt(cleanCsvCell(row[rankIdx === -1 ? 0 : rankIdx]), 10);
   let prospect = recruitingStage() === 'transfer' ? null : (rank ? DB.prospects['r' + rank] : null);
-  if (prospect && nameIdx !== -1 && prospect.name.toLowerCase() !== cleanCsvCell(row[nameIdx]).toLowerCase()) prospect = null;
+  if (prospect && nameIdx !== -1 && !NZCFLCprRules.matchesName(prospect,cleanCsvCell(row[nameIdx]))) prospect = null;
   if (!prospect && nameIdx !== -1){
     const name = cleanCsvCell(row[nameIdx]).toLowerCase();
     const matches = Object.keys(DB.prospects).map(function(id){ return DB.prospects[id]; }).filter(function(p){
-      return p.name && p.name.toLowerCase() === name;
+      return NZCFLCprRules.matchesName(p,name);
     });
     if (matches.length === 1) prospect = matches[0];
   }
@@ -2190,6 +2191,7 @@ async function logout(){
   UI.watchlistIds = []; UI.watchlistLoaded = false; UI.watchlistTeam = ''; UI.watchlistStage = ''; UI.watchlistVersion=-1; UI.watchlistError = ''; UI.watchlistPending = {}; UI.pendingWatchlistBulk = null;
   UI.pendingDiscordUser = null;
   UI.coachHistory=null;UI.myCommitsTab='current';
+  UI.playerRename=null;
   UI.loginStep = 'account';
   UI.teamLinkQuery = '';
   UI.view = 'feed';
@@ -2981,7 +2983,7 @@ function findProspectFromOffer(text){
   if (recruitingStage() === 'hs' && rank && DB.prospects['r' + rank]) return DB.prospects['r' + rank];
 
   const exactMatches = Object.keys(DB.prospects).map(function(id){ return DB.prospects[id]; }).filter(function(p){
-    return p.name && raw.toLowerCase().indexOf(p.name.toLowerCase()) !== -1;
+    return NZCFLCprRules.playerNames(p).some(name=>raw.toLowerCase().includes(name.toLowerCase()));
   });
   if (exactMatches.length === 1) return exactMatches[0];
 
@@ -3585,6 +3587,7 @@ function render(){
   if (UI.pendingSingleRescind) html += renderSingleRescindConfirmModal();
   if (UI.pendingUpgrade) html += renderUpgradeConfirmModal();
   if (UI.pendingRemovePlayer) html += renderRemovePlayerConfirm();
+  if (UI.playerRename && canUseDangerZone()) html += renderPlayerRename();
   if(UI.removeKennyTest && canUseDangerZone())html+='<div style="position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:65;"><div class="rb-card" role="dialog" aria-modal="true" aria-labelledby="rb-test-title" style="padding:24px;width:460px;max-width:90vw;box-sizing:border-box;"><h2 class="rb-h" id="rb-test-title">Remove test offer?</h2><p>Remove Michigan State’s test offer for Kenny Phillips so you can submit a new one?</p><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="rb-btn" id="rb-cancel-kenny-test">Cancel</button><button class="rb-btn rb-btn-danger" id="rb-confirm-kenny-test">Remove offer</button></div></div></div>';
   if (UI.headerEdit) html += renderHeaderEditModal();
   if (UI.missingPitchEdit) html += renderMissingPitchModal();
@@ -4147,7 +4150,7 @@ async function deleteConditionalRule(ruleId){
 }
 function conditionalClassKey(){
   const rows=NZCFLWatchlistScope.classRoster(DB),first=rows[0] || {},last=rows.at(-1) || {};
-  return JSON.stringify([DB.recruitingStage,rows.length,first.metadataSeason || first.season || '',first.name,last.name]);
+  return JSON.stringify([DB.recruitingStage,rows.length,first.metadataSeason || first.season || '',NZCFLWatchlistScope.sourceName(first),NZCFLWatchlistScope.sourceName(last)]);
 }
 async function saveConditionalAction(action){
   if(!SESSION || UI.submitting)return;
@@ -5118,7 +5121,7 @@ function createCprPlayer(input){
   DB.threads.push(makeThread(row.name,[id],null));
   return id;
 }
-function renderAfterWatchlist(){if(!UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit)render();}
+function renderAfterWatchlist(){if(!UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit && !UI.playerRename)render();}
 function watchlistCycleKey(){return NZCFLWatchlistScope.key(DB);}
 function watchlistContextMatches(team,cycleKey){return !!SESSION && teamKey(SESSION.team)===team && watchlistCycleKey()===cycleKey;}
 function syncWatchlistScope(load=true){
@@ -5799,7 +5802,7 @@ function renderProspectDetail(){
   html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">';
   html += '<div style="min-width:0;flex:1 1 420px;">';
   if (ownCommit) html += '<div class="rb-own-commit"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 8 3 3 7-7"/></svg><span>Committed to your team</span></div>';
-  html += '<div class="rb-h' + (ownCommit ? ' rb-prospect-title-owned' : '') + '" style="font-size:22px;">' + (recruitNumber(p) ? recruitNumber(p) + ' ' : '') + escapeHtml(p.name) + '</div>';
+  html += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><div class="rb-h' + (ownCommit ? ' rb-prospect-title-owned' : '') + '" style="font-size:22px;overflow-wrap:anywhere;">' + (recruitNumber(p) ? recruitNumber(p) + ' ' : '') + escapeHtml(p.name) + '</div>' + (canUseDangerZone()?'<button type="button" class="rb-btn" id="rb-rename-player" data-player="'+escapeHtml(p.id)+'" style="font-size:11px;padding:5px 9px;">Rename</button>':'')+'</div>';
   html += '<div class="rb-mono" style="font-size:13px;color:var(--slate);margin-top:4px;">' + escapeHtml(p.position) + (p.rating ? ' &middot; ' + escapeHtml(p.rating) : '') + (p.hometown && recruitingStage() !== 'cpr' ? ' &middot; ' + escapeHtml(p.hometown) : '') + '</div>';
   html += '</div>';
   html += '<div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;">' + renderPitchBadge(p) +
@@ -6307,6 +6310,34 @@ function bindFloatingSubmit(){
   }
 }
 
+function openPlayerRename(pid){
+  const player=DB.prospects[pid];
+  if(!canUseDangerZone() || !player || UI.submitting)return;
+  UI.playerRename={prospectId:pid,expectedName:player.name,name:player.name,cycleKey:watchlistCycleKey(),error:'',saving:false};
+  render();document.getElementById('rb-player-name')?.focus();
+}
+function renderPlayerRename(){
+  const edit=UI.playerRename;
+  return '<div id="rb-player-rename-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:65;"><form id="rb-player-rename-form" class="rb-card" role="dialog" aria-modal="true" aria-labelledby="rb-player-rename-title" style="padding:24px;width:440px;max-width:92vw;box-sizing:border-box;">'+
+    '<h2 class="rb-h" id="rb-player-rename-title" style="font-size:20px;margin:0 0 16px;">Rename player</h2><label for="rb-player-name" style="display:block;margin-bottom:8px;">Player name</label><input class="rb-input" id="rb-player-name" maxlength="200" required autocomplete="off" value="'+escapeHtml(edit.name)+'"'+(edit.saving?' disabled':'')+'>'+
+    (edit.error?'<p role="alert" style="color:var(--alert);font-size:13px;">'+escapeHtml(edit.error)+'</p>':'')+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px;"><button type="button" class="rb-btn" id="rb-close-player-rename"'+(edit.saving?' disabled':'')+'>Close</button><button type="submit" class="rb-btn rb-btn-gold"'+(edit.saving?' disabled':'')+'>'+(edit.saving?'Saving…':'Save name')+'</button></div></form></div>';
+}
+async function savePlayerRename(){
+  const edit=UI.playerRename;
+  if(!canUseDangerZone() || !edit || edit.saving)return;
+  edit.name=(document.getElementById('rb-player-name')?.value ?? edit.name).trim();edit.error='';
+  if(!edit.name || edit.name.length>200 || /[\p{Cc}\u2028\u2029]/u.test(edit.name)){edit.error='Enter a name of 1–200 characters on one line.';render();return;}
+  edit.saving=true;render();
+  try{
+    const response=await fetch('/api/players/rename',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({prospectId:edit.prospectId,expectedName:edit.expectedName,name:edit.name,cycleKey:edit.cycleKey})});
+    const data=await response.json().catch(()=>{throw Error('The server is unavailable. Your name is kept; please retry.');});
+    if(!response.ok || !data.ok)throw Error(data.error || 'Could not rename player.');
+    mergeLeagueState(data.state);UI.playerRename=null;
+    UI.lastSummary={errorText:'Player renamed to '+edit.name+'.',dismissAt:Date.now()+6000};
+  }catch(error){edit.error=error.message || 'Could not rename player. Your name is kept; please retry.';}
+  finally{edit.saving=false;render();}
+}
 function renderRemovePlayerConfirm(){
   const p=DB.prospects[UI.pendingRemovePlayer];
   if(!p || !canUseDangerZone() || recruitingStage()!=='cpr')return '';
@@ -6379,6 +6410,17 @@ function bindEvents(){
   const refreshLog=document.getElementById('rb-refresh-mod-log');if(refreshLog)refreshLog.onclick=function(){loadModLog(false);};
   const moreLog=document.getElementById('rb-more-mod-log');if(moreLog)moreLog.onclick=function(){loadModLog(true);};
   const removePlayer=document.getElementById('rb-remove-player');
+  const renamePlayer=document.getElementById('rb-rename-player');
+  if(renamePlayer)renamePlayer.onclick=()=>openPlayerRename(renamePlayer.getAttribute('data-player'));
+  const renameInput=document.getElementById('rb-player-name');
+  if(renameInput)renameInput.oninput=()=>{UI.playerRename.name=renameInput.value;};
+  const renameForm=document.getElementById('rb-player-rename-form');
+  if(renameForm)renameForm.onsubmit=e=>{e.preventDefault();void savePlayerRename();};
+  const closeRename=()=>{if(!UI.playerRename?.saving){UI.playerRename=null;render();}};
+  const closeRenameButton=document.getElementById('rb-close-player-rename');
+  if(closeRenameButton)closeRenameButton.onclick=closeRename;
+  const renameOverlay=document.getElementById('rb-player-rename-overlay');
+  if(renameOverlay){renameOverlay.onclick=e=>{if(e.target===renameOverlay)closeRename();};renameOverlay.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();closeRename();}};}
   if(removePlayer)removePlayer.onclick=function(){UI.pendingRemovePlayer=removePlayer.getAttribute('data-player');render();};
   const cancelRemove=document.getElementById('rb-cancel-remove-player');
   if(cancelRemove)cancelRemove.onclick=function(){UI.pendingRemovePlayer=null;render();};

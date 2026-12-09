@@ -12,7 +12,7 @@ assert(boot > 0, 'The app bootstrap must be identifiable without executing netwo
 const source = script.slice(0, boot) + `
   globalThis.app = { DB, UI, committedPromiseOffers, massRescindMatches, confirmMassRescind, saveRescinds, archiveCurrentCycle, archiveSeasonValue, currentOfferAutoPreview, autoPreviewStatus, updateConditionalRulePreview, importEarlyDeclarees, renderEarlyDeclareesSettings, expireSuspendedRequests, saveSuspendedOffer, restoreSuspendedOffer, renderProspectDetail, renderProspectVisits, syncLeagueState, syncSubmitModalLock, offerRequest, watchlistNumbers, renderWatchlist, submitHighSchoolOffer, ownOfferTypeBadge, renderOwnTypeFilter, mergeLeagueState, renderOfferAmendments, captureOfferDraft, readOfferDraft, clearOfferDraft, offerDraftKey, applyConditionalRescinds, readRescindRuleForm, validateRescindRuleDraft, requestQuickWalkon, renderQuickWalkonConfirm, canQuickOfferWalkon, quickOfferWalkon, renderQuickWalkon, renderProspectBoardCard, scheduleSummaryCountdown, dismissSummaryBanner, bindFloatingSubmit, extractPromises, cleanDisplayPromises, readCprBoard, updateBucksEntries, renderBucksSettings, renderCprProfile, cprPreviousSchool, ensureCprScholarshipThreads, renderAutoCommitSettings, stageAutoCommits, readScholarshipCapacity, buildPromiseArchive, parseCsvRows, offerCountForProspect, refreshScholarshipHistory, submitCprOffer, renderSubmitModal, createCprPlayer, loadClassData, resetOfferWindow, setOffersLocked, offersLocked, pendingCommitChanges, restoreSettingsDraft, renderOfferBlock, renderRescindFilterFields, renderVisitLedger, visibleBoardProspectIds, setRecruitingStage, requestReset, approveDangerReset, beginSettingsDraft, hasSettingsChanges, canLeaveSettings, saveSettingsChanges, saveDBNow, leagueStatePayload, mergeSettingsValue, updateCommitsFromSheet, runBackupNow, setTransferFilter, renderTransferFilters, renderClassSetup, requestManualCommitOverride, applyManualCommitOverride, requestClearCommit, clearManualCommitOverride, applyManualCommitOverrides, clearRecruitingBoard, findProspectFromSheetRow, transferCardStyle, parseFullClass, prospectFromRosterRow, confirmTransferImport, releaseSingleStageBoard, addOfferDirect, render, renderNav, navigateTo, applyRoute, setReady(){ dbReady = true; sessionReady = true; }, renderFeed, renderBoardSearchResults, renderTeamsPage,
     renderThreadProspectList, renderProspectDetail, builtInTeamBranding, getTeamBranding, allTeamBrands, activeTeamBrands, isTeamAvailable, teamMatchesForQuery,
-    loadWatchlist, toggleWatchlist, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory,
+    loadWatchlist, toggleWatchlist, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
     setSession(value){ SESSION = value; } };
@@ -2431,4 +2431,36 @@ test('Archive Center accepts a season for CSV classes, keeps it across renders, 
  app.DB.fullRoster=[{name:'Next class'}];assert.equal(app.archiveSeasonValue(),'');
  app.DB.fullRoster.push({metadataSeason:2065});assert.equal(app.archiveSeasonValue(),2065,'A missing season on the first row does not hide valid metadata');
  app.setSession({accessLevel:'coach'});assert.equal(await app.archiveCurrentCycle(),false);assert.equal(calls,2);
+});
+
+test('commissioner Rename appears on every live player page, including closed and committed players',()=>{
+ const {app}=harness();app.UI.prospectId='r1';app.DB.offersLocked=true;
+ for(const stage of ['hs','cpr','transfer']){
+  app.DB.recruitingStage=stage;
+  for(const role of ['coach','moderator','commissioner']){
+   app.setSession({discordId:'fixture',team:'Michigan State',accessLevel:role});
+   const html=app.renderProspectDetail();
+   if(role==='commissioner')assert.match(html,/id="rb-rename-player"[^>]*font-size:11px[^>]*>Rename/);
+   else assert.doesNotMatch(html,/id="rb-rename-player"/);
+  }
+ }
+});
+
+test('commissioner rename preserves Unicode drafts on failure and safely displays the published name',async()=>{
+ const {app,context,elements}=harness();app.setReady();app.setSession({discordId:'fixture',team:'Michigan State',accessLevel:'commissioner'});app.UI.view='prospect';app.UI.prospectId='r2';
+ const input=elements['rb-player-name']=element();input.focus=()=>{};
+ app.openPlayerRename('r2');assert.equal(app.UI.playerRename.name,'Morgan Baker');
+ app.bindEvents();input.value='Coca Cola® Søren Muñoz 🏈';input.oninput();
+ assert.match(app.renderPlayerRename(),/Coca Cola® Søren Muñoz 🏈/);
+ let sent;
+ context.fetch=async(url,options)=>{assert.equal(url,'/api/players/rename');sent=JSON.parse(options.body);return {ok:false,json:async()=>({ok:false,error:'Please retry.'})};};
+ await app.savePlayerRename();assert.equal(app.DB.prospects.r2.name,'Morgan Baker');assert.equal(app.UI.playerRename.name,input.value);assert.equal(app.UI.playerRename.saving,false);assert.match(app.renderPlayerRename(),/Please retry/);
+ const renamed=JSON.parse(JSON.stringify(app.DB));renamed.prospects.r2.name=input.value;renamed.prospects.r2.previousNames=['Morgan Baker'];
+ context.fetch=async()=>({ok:true,json:async()=>({ok:true,state:renamed})});
+ await app.savePlayerRename();assert.equal(app.UI.playerRename,null);assert.equal(app.DB.prospects.r2.name,input.value);assert.equal(sent.expectedName,'Morgan Baker');assert.equal(sent.prospectId,'r2');assert.ok(sent.cycleKey);
+ assert.match(app.renderProspectDetail(),/Coca Cola® Søren Muñoz 🏈/);
+ assert.equal(app.findProspectFromSheetRow(['2','Morgan Baker'],0,1).id,'r2');
+ app.openPlayerRename('r2');app.UI.playerRename.name='<img src=x onerror="alert(1)">';
+ assert.doesNotMatch(app.renderPlayerRename(),/<img src=x/);assert.match(app.renderPlayerRename(),/&lt;img/);
+ elements['rb-close-player-rename']=element();app.bindEvents();elements['rb-close-player-rename'].onclick();assert.equal(app.UI.playerRename,null);
 });

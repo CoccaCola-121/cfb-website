@@ -37,10 +37,10 @@
   function pitchWordCount(text, prospect){
     const lines = String(text || '').trim().split(/\r?\n/);
     const escape = value => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const name = escape(prospect && prospect.name);
+    const names = [...new Set([prospect?.name,prospect?.originalName,...(prospect?.previousNames || [])].filter(Boolean))].map(escape);
     const rank = escape(prospect && prospect.rank);
     const position = escape(prospect && prospect.position);
-    const target = [name, rank ? '#' + rank : ''].filter(Boolean).join('|');
+    const target = [...names, rank ? '#' + rank : ''].filter(Boolean).join('|');
     // Only a complete, standalone offer heading is exempt. Prose on that line counts.
     if (target && new RegExp('^(?:.{1,120}\\s+)?offers?\\s+' + (position ? '(?:' + position + '\\s+)?' : '') + '(?:' + target + ')(?:\\s*\\((?:scholarship|walk[ -]?on)\\)|\\s+(?:a\\s+)?(?:scholarship|walk[ -]?on)(?:\\s+offer)?)?\\s*[:.!]?$', 'i').test(lines[0].trim())) {
       lines.shift();
