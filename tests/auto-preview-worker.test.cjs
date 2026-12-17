@@ -26,6 +26,16 @@ test('worker reports the actual validation failure',()=>{
  const {result}=run(state);assert.equal(result.unavailable,true);assert.deepEqual(result.offers,[]);assert.match(result.error,/Read scholarship counts/);
 });
 
+test('auto badges reflect the first available spot within a coach’s position cap',()=>{
+ const state=board();state.scholarshipCapacity.teams.alpha.open=5;
+ state.recruitingLimits={alpha:{version:1,values:{'QB-total':1}}};
+ player(state,'first',30,['Alpha']);player(state,'next',40,['Alpha']);player(state,'other',50,['Alpha']);
+ state.prospects.other.position='RB';
+ const {result}=run(state);
+ assert.equal(result.unavailable,false);
+ assert.deepEqual(result.offers,['first:first-Alpha','other:other-Alpha']);
+});
+
 test('10,168 offers and 32 conditional rules finish within the preview budget without repeated pitch parsing',()=>{
  const state=board();state.scholarshipCapacity.teams={};state.bucksRemaining={};state.conditionalRescinds=[];
  for(let t=0;t<120;t++){state.scholarshipCapacity.teams['team '+t]={open:10};state.bucksRemaining['team '+t]=0;}

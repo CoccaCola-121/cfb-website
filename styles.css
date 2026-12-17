@@ -682,6 +682,36 @@ html { scrollbar-gutter: stable; }
 .rb-transfer-origin-label { color:var(--slate); font-size:inherit; margin-right:2px; }
 
 .rb-rescind-center { margin-top:16px; }
+.rb-limits { background:var(--panel-alt); padding:14px; margin-bottom:14px; font-size:14px; }
+.rb-limits summary { cursor:pointer; }
+.rb-limits summary span { margin-left:8px; font-size:12px; color:var(--slate); }
+.rb-limits h3 { font-size:15px; margin:0; }
+.rb-limits p { margin:6px 0 14px; color:var(--slate); font-size:13px; }
+.rb-limits > p { margin:14px 0; padding-top:12px; border-top:1px solid var(--hairline); }
+.rb-limits-body { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(240px,1fr); gap:28px; }
+.rb-limits table { border-spacing:0; width:100%; font-size:13px; }
+.rb-limits th { text-align:left; }
+.rb-limits th[scope="col"]:not(:first-child) { text-align:center; }
+.rb-limits td, .rb-limits th { padding:4px 0; border-bottom:1px solid var(--hairline); }
+.rb-limits tbody tr:first-child { color:var(--chalk); background:var(--panel); }
+.rb-limit-value { display:flex; align-items:center; justify-content:center; gap:6px; font-variant-numeric:tabular-nums; color:var(--slate); }
+.rb-limit-value[data-reached="true"] { color:var(--gold); }
+.rb-limits .rb-limit-value .rb-input { width:3.6em; min-width:0; padding:5px 2px; text-align:center; font-size:16px; }
+.rb-limits .rb-limit-value[data-reached="true"] .rb-input { border-color:var(--gold-dim); }
+.rb-limit-active { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--hairline); }
+.rb-limit-active + p { margin-top:14px; }
+.rb-limit-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.rb-limits #rb-limit-status { color:var(--chalk); margin:10px 0 0; }
+@media(max-width:840px){
+  .rb-limits-body { grid-template-columns:minmax(0,1fr); gap:18px; }
+  .rb-limits summary span { display:block; margin:4px 0 0 16px; }
+}
+@media(max-width:520px){
+  .rb-limits table { font-size:12px; }
+  .rb-limits td .rb-limit-value { gap:3px; font-size:11px; }
+  .rb-limits td .rb-limit-value .rb-input { width:2.45em; }
+  .rb-limit-actions .rb-btn { flex:1 1 auto; padding:10px 8px; }
+}
 
 .rb-board-status-filters { display:flex; flex-direction:column; align-items:flex-end; gap:8px; margin-left:auto; margin-top:12px; }
 .rb-board-status-filters .rb-filter-row { margin:0; }

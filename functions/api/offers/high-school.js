@@ -34,7 +34,8 @@ export async function onRequestPost({request,env,waitUntil}){
    if(p && (state.offersByProspect?.[pid] || []).some(o=>teamKey(o.team)===teamKey(user.team)))return json({ok:false,error:'Your team already offered this player.'},{status:400});
    if(body.quick && (!p || !(Number(p.rank)>500) || !(state.threads || []).some(t=>(t.prospectIds || []).includes(pid))))return json({ok:false,error:'This player is no longer eligible for a quick walk-on offer. Refresh the player to review their offers.'},{status:409});
    const text=body.quick?globalThis.NZCFLHSPitchLibrary.buildPitchless(user.team,p).text:body.text;
-   const error=globalThis.NZCFLTransferRules.pitchLimitError(text,p,'hs') || (p && globalThis.NZCFLWalkonLimit.error(state,p,{team:user.team,text}));
+   const error=globalThis.NZCFLTransferRules.pitchLimitError(text,p,'hs') || (p && globalThis.NZCFLWalkonLimit.error(state,p,{team:user.team,text}))
+     || globalThis.NZCFLRecruitingLimits.offerError(state,p,{team:user.team,text});
    if(error)return json({ok:false,error},{status:400});
    // Derive visits from text; do not trust a caller to omit them to bypass limits.
    const visits={coach:/coach\s+visit/i.test(text),...globalThis.NZCFLVisitRules.campusFromText(text)};

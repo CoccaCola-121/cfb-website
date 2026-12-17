@@ -1,4 +1,4 @@
-importScripts('/cpr-rules.js','/offer-window.js','/auto-commits.js');
+importScripts('/cpr-rules.js','/offer-window.js','/auto-commits.js','/recruiting-limits.js');
 self.onmessage=function(event){
  const {signature,state}=event.data;
  try{

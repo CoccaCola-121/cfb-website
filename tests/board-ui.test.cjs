@@ -71,6 +71,7 @@ function harness() {
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'scholarship-history.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'offer-window.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'auto-commits.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(rootDir, 'recruiting-limits.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'transfer-rules.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'promise-lists.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'hs-pitch-library.js'), 'utf8'), context);
@@ -2323,6 +2324,33 @@ test('client conditional rescinds keep exceptions for position and explicit targ
   assert.equal(app.applyConditionalRescinds()[0].rescinded,1);
   assert(!app.DB.offersByProspect.r1[0].rescinded);assert(!app.DB.offersByProspect.r2[0].rescinded);assert(app.DB.offersByProspect.r3[0].rescinded);
  }
+});
+
+test('Rescind Center shows current counts and saved caps independently of the offer list filters',()=>{
+ const {app}=harness(),team='Michigan State';
+ app.DB.prospects.r1.commitTeam=team;
+ app.DB.prospects.r1.commitType='walkon';
+ app.DB.prospects.r2.position='QB';
+ app.DB.offersByProspect={r1:[{team,text:'Scholarship'}],r2:[{team,text:'Scholarship'}],r3:[{team,text:'Walk-On'}]};
+ app.UI.myOffersFilter='inactive';
+ app.DB.recruitingLimits={'michigan state':{version:2,values:{'QB-walkon':1,'all-total':9,'OL-total':3,'active-scholarship':0}}};
+ const html=app.renderMyOffers();
+ assert.match(html,/data-limit="QB-walkon" data-used="1"[^>]*value="1"/);
+ assert.match(html,/data-limit="QB-scholarship" data-used="0"/);
+ assert.match(html,/data-limit="OL-total" data-used="0"[^>]*value="3"/);
+ assert.match(html,/data-limit="all-total" data-used="1"[^>]*value="9"/);
+ assert.match(html,/data-limit="active-scholarship" data-used="1"[^>]*value="0"/);
+ assert.match(html,/data-limit="active-walkon" data-used="1"/);
+ assert.match(html,/still count toward any matching commitment total/);
+ assert.equal(app.applyConditionalRescinds().length,0);
+ assert.match(app.addOfferDirect('r3',team,'coach','Scholarship',[],{}).error,/active scholarship/);
+ assert.deepEqual(app.leagueStatePayload().recruitingLimits,app.DB.recruitingLimits);
+ app.clearRecruitingBoard();
+ assert.equal(Object.keys(app.leagueStatePayload().recruitingLimits).length,0);
+ app.DB.recruitingStage='transfer';
+ const transfer=app.renderConditionalRescinds();
+ assert.match(transfer,/data-limit="QB-total"/);
+ assert.doesNotMatch(transfer,/data-limit="[^"]+-walkon"/);
 });
 
 test('conditional rule summary refreshes restored trigger, target and exception selections',()=>{

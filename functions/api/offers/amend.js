@@ -70,6 +70,10 @@ export async function onRequestPost({request,env,waitUntil}){
     if(body.action==='upgrade')offer.offerType='scholarship';
     changes=[body.action==='upgrade'?'Offer type: Walk-On → Scholarship':'Added offer header. Pitch unchanged.'];
   }
+  if(!offer.rescinded && !p.commitTeam && globalThis.NZCFLCprRules.scholarshipOffer({text:beforeText})!==globalThis.NZCFLCprRules.scholarshipOffer(offer)){
+    const error=globalThis.NZCFLRecruitingLimits.offerError(state,p,offer,true);
+    if(error)return json({ok:false,error},{status:400});
+  }
   offer.updatedAt=Date.now();
   offer.editHistory=[...(offer.editHistory || []),{
     id:'eh_'+crypto.randomUUID(), editedAt:offer.updatedAt, editor:user.team,

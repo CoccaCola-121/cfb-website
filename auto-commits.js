@@ -106,7 +106,7 @@
     return teams;
   }
   function fingerprint(state){
-    return JSON.stringify([state.recruitingStage,!!state.offersLocked,state.offerSchedule || null,state.prospects || {},state.offersByProspect || {},state.scholarshipCapacity || null,state.bucksRemaining || {},state.conditionalRescinds || []]);
+    return JSON.stringify([state.recruitingStage,!!state.offersLocked,state.offerSchedule || null,state.prospects || {},state.offersByProspect || {},state.scholarshipCapacity || null,state.bucksRemaining || {},state.conditionalRescinds || [],state.recruitingLimits || {}]);
   }
   function validate(state){
     for(const [team,value] of Object.entries(state.bucksRemaining || {})) if(!Number.isInteger(value)||value<0||value>3)return 'Bucks spots for '+team+' must be a whole number from 0 to 3.';
@@ -180,6 +180,7 @@
       if(schol.commits.length || schol.rescinds.length){result.errors.push('Run scholarship autos first. Scholarship and walk-on limits are separate.');return result;}
     }
     const work=copy(state);
+    const limits=work.recruitingLimits && root.NZCFLRecruitingLimits.tracker(work);
     const players=Object.entries(work.prospects || {}).map(([id,p])=>({...p,id})).sort(order);
     const totals=counts(work),teams=new Map(),offerInfo=new Map(),committed=new Map();
     for(const p of players){
@@ -205,9 +206,11 @@
       const groups=team===undefined?teams.values():[teams.get(team) || []];
       for(const rows of groups)for(const {p,o} of rows){
         if(work.prospects[p.id].commitTeam || o.rescinded)continue;
-        const type=offerInfo.get(o).type;
+        const {type,team:teamId}=offerInfo.get(o);
         if(type==='scholarship' && remaining(work,o.team,'scholarship',totals)===0)rescind(p,o,'Automatic rescind: scholarship cap reached.');
         if(kind==='walkon' && type==='walkon' && remaining(work,o.team,'walkon',totals)===0)rescind(p,o,'Automatic rescind: 15 walk-on commitments reached.');
+        const cap=limits?.commitCap(teamId,p.position,type);
+        if(cap)rescind(p,o,'Commitment cap reached for '+cap);
       }
     }
     function conditionalRules(team){
@@ -252,6 +255,7 @@
       const offer=candidates(p)[0];
       work.prospects[p.id].commitTeam=offer.team;work.prospects[p.id].commitType=kind;
       changedTeam=offerInfo.get(offer).team;
+      limits?.addCommit(changedTeam,p.position,kind);
       totals[kind][changedTeam]=(totals[kind][changedTeam] || 0)+1;
       if(!committed.has(changedTeam))committed.set(changedTeam,[]);
       committed.get(changedTeam).push(p);

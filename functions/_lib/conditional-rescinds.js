@@ -1,5 +1,6 @@
 import '../../cpr-rules.js';
 import '../../auto-commits.js';
+import '../../recruiting-limits.js';
 function teamKey(value) {
   return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
@@ -87,7 +88,7 @@ export function applyConditionalRescinds(state, options = {}) {
   const prospects = state.prospects || {};
   const offersByProspect = state.offersByProspect || {};
   const now = options.now || Date.now();
-  const results = [];
+  const results = options.onlyRuleId ? [] : globalThis.NZCFLRecruitingLimits.apply(state, now);
 
   normalizedRules(state).forEach((rule) => {
     if (!rule || !rule.enabled || !rule.team || options.onlyRuleId && rule.id!==options.onlyRuleId) return;

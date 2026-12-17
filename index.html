@@ -85,6 +85,7 @@
 <script src="/walkon-limit.js" onerror="this.onerror=null;this.src='/walkon-limit.js?retry=1'"></script>
 <script src="/scholarship-history.js" onerror="this.onerror=null;this.src='/scholarship-history.js?retry=1'"></script>
 <script src="/auto-commits.js" onerror="this.onerror=null;this.src='/auto-commits.js?retry=1'"></script>
+<script src="/recruiting-limits.js" onerror="this.onerror=null;this.src='/recruiting-limits.js?retry=1'"></script>
 <script src="/offer-window.js" onerror="this.onerror=null;this.src='/offer-window.js?retry=1'"></script>
 <script src="/transfer-rules.js" onerror="this.onerror=null;this.src='/transfer-rules.js?retry=1'"></script>
 <script src="/promise-lists.js" onerror="this.onerror=null;this.src='/promise-lists.js?retry=1'"></script>
@@ -95,7 +96,7 @@
 (function(){
 
 // Do not open an editor that cannot finish rendering after a successful save.
-if(typeof NZCFLOfferAmendments === 'undefined' || typeof NZCFLArchiveSeason === 'undefined' || typeof NZCFLTeamStatus === 'undefined' || typeof NZCFLWatchlistScope === 'undefined'){
+if(typeof NZCFLOfferAmendments === 'undefined' || typeof NZCFLArchiveSeason === 'undefined' || typeof NZCFLTeamStatus === 'undefined' || typeof NZCFLWatchlistScope === 'undefined' || typeof NZCFLRecruitingLimits === 'undefined'){
   document.getElementById('rb-app').innerHTML='<main style="padding:32px;font-family:sans-serif;"><h1>Some site files could not load</h1><p>Reconnect and reload this page. Your saved offer drafts are kept.</p><button onclick="window.location.reload()">Reload RecruitHQ</button></main>';
   return;
 }
@@ -1050,6 +1051,7 @@ function leagueStatePayload(){
     offerSchedule: DB.offerSchedule || null,
     dangerApprovals: DB.dangerApprovals || {},
     conditionalRescinds: DB.conditionalRescinds || [],
+    recruitingLimits: DB.recruitingLimits || {},
     manualCommitOverrides: DB.manualCommitOverrides || {}
   };
 }
@@ -1062,6 +1064,7 @@ function mergeLeagueState(state){
     if (Object.prototype.hasOwnProperty.call(state, field)) DB[field] = state[field];
   });
   DB.updatedAt=state.updatedAt;
+  DB.recruitingLimits=state.recruitingLimits || {};
   DB.watchlistCycleId=state.watchlistCycleId;
   syncWatchlistScope();
   applyManualCommitOverrides();
@@ -1591,6 +1594,7 @@ function clearRecruitingBoard(){
   DB.offersByProspect = {};
   DB.unmatched = [];
   DB.conditionalRescinds = [];
+  DB.recruitingLimits = {};
   DB.manualCommitOverrides = {};
   DB.commitSheetUrl = '';
   UI.transferGrade = ''; UI.transferYears = ''; UI.transferFilterMode = 'years'; UI.cprTypeFilter = '';
@@ -2543,7 +2547,7 @@ function conditionalRuleMatchesProspect(rule, prospect, offer){
 function applyConditionalRescinds(){
   NZCFLWalkonLimit.apply(DB);
   const rules = normalizeConditionalRules();
-  const results = [];
+  const results = NZCFLRecruitingLimits.apply(DB);
   rules.forEach(function(rule){
     if (!rule || !rule.enabled || !rule.team) return;
     const threshold = Math.max(1, Number(rule.count) || 0);
@@ -2635,7 +2639,7 @@ function confirmSingleRescind(){
 function addOfferDirect(prospectId, team, coach, text, promises, visits){
   if (offersLocked()) return { ok: false, error: 'Offer denied: offers are locked.' };
   const prospect = DB.prospects[prospectId];
-  const capError = NZCFLWalkonLimit.error(DB, prospect, {team:team,text:text});
+  const capError = NZCFLWalkonLimit.error(DB, prospect, {team:team,text:text}) || NZCFLRecruitingLimits.offerError(DB,prospect,{team,text});
   if (capError) return {ok:false,error:capError};
   const pitchError = NZCFLTransferRules.pitchLimitError(text, prospect, recruitingStage());
   if (pitchError) return { ok: false, error: pitchError };
@@ -3439,6 +3443,7 @@ async function confirmReset(kind){
     DB.offersByProspect = {};
     DB.unmatched = [];
     DB.conditionalRescinds = [];
+    DB.recruitingLimits = {};
     DB.commitSheetUrl = DEFAULT_COMMIT_SHEET_URL;
     DB.commitUpdatedAt = null;
     DB.commitSeasonEnded = null;
@@ -3459,6 +3464,7 @@ async function confirmReset(kind){
     DB.offersByProspect = {};
     DB.unmatched = [];
     DB.conditionalRescinds = [];
+    DB.recruitingLimits = {};
     DB.defaultClassLoaded = false;
     if (recruitingStage() === 'hs') applyDefaultClassData(window.NZCFL_DEFAULT_CLASS_CSV || '');
     DB.commitSheetUrl = DEFAULT_COMMIT_SHEET_URL;
@@ -3841,7 +3847,7 @@ function renderVisitLedger(){
   return html;
 }
 
-const POSITION_ORDER = ['QB','RB','WR','TE','OL','DL','LB','CB','S','K','P'];
+const POSITION_ORDER = NZCFLRecruitingLimits.positions;
 
 function availablePositions(){
   const positions = {};
@@ -3925,7 +3931,7 @@ function renderConditionalPlayers(kind,label){
   const selectedRule=UI.editingConditional && rulesForTeam(SESSION.team).find(r=>r.id===UI.editingConditional.id);
   const selectedIds=selectedRule?.[CONDITIONAL_PLAYER_FIELDS[kind]] || [];
   const rows=getOfferRowsForTeam(SESSION.team).filter(row=>selectedIds.includes(row.prospectId) || !row.offer.rescinded && (!row.prospect.commitTeam || kind==='trigger' && teamKey(row.prospect.commitTeam)===teamKey(SESSION.team))).sort((a,b)=>a.prospect.name.localeCompare(b.prospect.name));
-  return '<details data-rule-panel="'+kind+'"'+(UI.rulePanels?.[kind]?' open':'')+' style="margin-top:8px;border:1px solid var(--hairline);border-radius:6px;padding:10px 12px;"><summary style="cursor:pointer;font-size:14px;"><strong>'+label+'</strong><span data-rule-count="'+kind+'" style="margin-left:10px;color:var(--slate);font-size:12px;" aria-live="polite"></span></summary><p style="font-size:12px;color:var(--slate);margin:10px 0;">'+(kind==='trigger'?'Choose the recruits whose commitments should trigger this rule.':kind==='exclude'?'This rule will keep these offers, even if the players match your targets or filters. Other rescind rules and roster limits still apply.':'Choose specific offers, or leave this list empty to rescind everyone matching the filters below. Committed players are protected.')+'</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><input class="rb-input" data-rule-search="'+kind+'" placeholder="Find a player" aria-label="'+(kind==='exclude'?'Search players to keep':'Search '+kind+' players')+'" style="flex:1;min-width:120px;"><button class="rb-btn" data-rule-select="'+kind+'" data-checked="true">Select all listed</button><button class="rb-btn" data-rule-select="'+kind+'" data-checked="false">Clear list</button></div><div style="max-height:220px;overflow:auto;display:grid;gap:8px;">'+rows.map(row=>'<label data-rule-player-row="'+kind+'" style="display:flex;gap:8px;align-items:center;"><input type="checkbox" data-conditional-players="'+kind+'" value="'+escapeHtml(row.prospectId)+'">'+escapeHtml(row.prospect.name+' · '+row.prospect.position+(row.prospect.commitTeam?' · Already committed to you':''))+'</label>').join('')+'</div></details>';
+  return '<details data-rule-panel="'+kind+'"'+(UI.rulePanels?.[kind]?' open':'')+' style="margin-top:8px;border:1px solid var(--hairline);border-radius:6px;padding:10px 12px;"><summary style="cursor:pointer;font-size:14px;"><strong>'+label+'</strong><span data-rule-count="'+kind+'" style="margin-left:10px;color:var(--slate);font-size:12px;" aria-live="polite"></span></summary><p style="font-size:12px;color:var(--slate);margin:10px 0;">'+(kind==='trigger'?'Only the players you select here count toward this rule, regardless of the filters below. Leave this empty to count players who match your filters.':kind==='exclude'?'This exception only keeps this rule from withdrawing the offer. If the player commits, they still count toward any matching commitment total. Other rules and caps can still withdraw the offer.':'Choose specific offers, or leave this list empty to rescind everyone matching the filters below. Committed players are protected.')+'</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><input class="rb-input" data-rule-search="'+kind+'" placeholder="Find a player" aria-label="'+(kind==='exclude'?'Search players to keep':'Search '+kind+' players')+'" style="flex:1;min-width:120px;"><button class="rb-btn" data-rule-select="'+kind+'" data-checked="true">Select all listed</button><button class="rb-btn" data-rule-select="'+kind+'" data-checked="false">Clear list</button></div><div style="max-height:220px;overflow:auto;display:grid;gap:8px;">'+rows.map(row=>'<label data-rule-player-row="'+kind+'" style="display:flex;gap:8px;align-items:center;"><input type="checkbox" data-conditional-players="'+kind+'" value="'+escapeHtml(row.prospectId)+'">'+escapeHtml(row.prospect.name+' · '+row.prospect.position+(row.prospect.commitTeam?' · Already committed to you':''))+'</label>').join('')+'</div></details>';
 }
 
 function updateConditionalRulePreview(){
@@ -3941,11 +3947,110 @@ function updateConditionalRulePreview(){
   preview.textContent='After '+n+' total commitment'+(n===1?'':'s')+' from '+(counts.trigger?counts.trigger+' selected recruit'+(counts.trigger===1?'':'s'):'recruits matching your filters')+', rescind '+(counts.target?counts.target+' selected offer'+(counts.target===1?'':'s'):'offers matching your filters')+(counts.exclude?', keeping '+counts.exclude+' selected exception'+(counts.exclude===1?'':'s'):'')+'.';
 }
 
+function limitOwner(){
+  return SESSION.discordId + ':' + SESSION.team + ':' + conditionalClassKey();
+}
+
+function renderRecruitingLimits(){
+  if(!SESSION.team)return '';
+  const limits=NZCFLRecruitingLimits, key=teamKey(SESSION.team), stage=recruitingStage();
+  const saved=DB.recruitingLimits?.[key], fields=limits.fields(stage);
+  const counts=limits.tracker(DB,{team:SESSION.team,active:true}).usage.get(key);
+  const draft=UI.limitDraft?.owner===limitOwner()?UI.limitDraft:null;
+  const values=draft?.values ?? saved?.values ?? {};
+  const version=draft?.version ?? saved?.version ?? 0;
+  const stale=version!==(saved?.version || 0);
+  const savedCount=Object.keys(saved?.values || {}).length;
+  function input(id){
+    const field=fields[id], count=counts[id] || 0, value=values[id] ?? '';
+    const reached=value!=='' && count>=Number(value);
+    return '<label class="rb-limit-value" data-reached="'+reached+'"><span>'+count+' /</span>'+
+      '<input type="text" inputmode="numeric" class="rb-input" data-limit="'+id+'" data-used="'+count+'" placeholder="—" value="'+escapeHtml(String(value))+'" aria-label="Limit for '+field.label+', currently '+count+'"'+(UI.submitting?' disabled':'')+'></label>';
+  }
+  const kinds=Object.keys(limits.types).filter(kind=>fields['all-'+kind]);
+  let html='<details class="rb-card rb-limits" data-rule-panel="limits" data-version="'+version+'"'+(UI.rulePanels?.limits?' open':'')+'>'+
+    '<summary><strong>Commitment caps &amp; active offer limits</strong> <span>By position and offer type · '+(savedCount?savedCount+' saved':'None set')+'</span></summary>'+
+    '<p>Enter a limit beside the current count. A blank box leaves the group open. Zero closes it. Gold means you’ve reached the limit. League limits still apply.</p>'+
+    '<div class="rb-limits-body"><div><h3>Commitment caps</h3>'+
+    '<p>When any cap is reached, remaining offers in that group are withdrawn. Existing commitments count and stay protected. Position caps don’t reserve spots.</p>';
+  if(stage!=='transfer')html+='<p><strong>Total</strong> counts both types. For 10 scholarships plus walk-ons, enter 10 under <strong>Scholarship</strong> in the <strong>All</strong> row and leave <strong>Total</strong> blank.</p>';
+  html+='<table><thead><tr><th scope="col">Pos.</th>'+kinds.map(kind=>'<th scope="col">'+limits.types[kind]+'</th>').join('')+'</tr></thead><tbody>';
+  for(const row of ['all',...POSITION_ORDER]){
+    html+='<tr><th scope="row">'+(row==='all'?'All':row)+'</th>'+kinds.map(kind=>'<td>'+input(row+'-'+kind)+'</td>').join('')+'</tr>';
+  }
+  html+='</tbody></table></div><div><h3>Active offer limits</h3>'+
+    '<p>At the limit, you can’t make new offers of that type. Existing offers stay in place. An offer stops counting when you rescind it or the player commits to any team.</p>';
+  for(const kind of ['scholarship','walkon'])if(fields['active-'+kind]){
+    html+='<div class="rb-limit-active">'+limits.types[kind]+input('active-'+kind)+'</div>';
+  }
+  html+='<p>These limits apply separately from conditional rules and their exceptions. You’ll review any immediate withdrawals before saving. Raising or clearing a cap won’t restore offers.</p>'+
+    '<div class="rb-limit-actions"><button class="rb-btn rb-btn-gold" id="rb-save-limits"'+(UI.submitting || stale?' disabled':'')+'>Save limits</button>'+
+    '<button class="rb-btn" id="rb-reload-limits"'+(UI.submitting?' disabled':'')+'>Reload saved limits</button></div>'+
+    '<p role="status" id="rb-limit-status">'+escapeHtml(stale?'Saved limits changed. Reload saved limits to review them.':draft?.status || '')+'</p></div></div></details>';
+  return html;
+}
+
+function readLimitDraft(){
+  const panel=document.querySelector('[data-rule-panel="limits"]');
+  const values={};
+  for(const input of panel.querySelectorAll('[data-limit]')){
+    const value=input.value.trim();
+    if(value!=='')values[input.dataset.limit]=/^\d+$/.test(value)?Number(value):value;
+  }
+  return {owner:limitOwner(),version:Number(panel.dataset.version),values};
+}
+
+async function saveRecruitingLimits(){
+  if(!SESSION?.team || UI.submitting)return;
+  const draft=UI.limitDraft=readLimitDraft();
+  try{ NZCFLRecruitingLimits.validate(recruitingStage(),draft.values); }
+  catch(error){document.getElementById('rb-limit-status').textContent=draft.status=error.message;return;}
+  const body={team:SESSION.team,classKey:conditionalClassKey(),version:draft.version,values:draft.values};
+  UI.submitting=true;draft.status='Saving…';render();
+  try{
+    for(let attempt=0;attempt<4;attempt++){
+      const {response,data}=await offerRequest('/api/recruiting-limits',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)},15000,'The server did not confirm your limits. Retry to check whether they saved.');
+      if(data.needsConfirmation){
+        const {targets,token}=data.preview;
+        const names=targets.map(row=>row.name+' · '+NZCFLRecruitingLimits.types[row.kind]+' · '+row.reason);
+        if(!window.confirm('Saving will immediately withdraw '+names.length+' offer'+(names.length===1?'':'s')+'.\n\n'+names.join('\n')+'\n\nSave limits and withdraw these offers?')){
+          draft.status='Limits left unchanged. Your edits are still here.';return;
+        }
+        body.confirmImmediate=token;continue;
+      }
+      if(!response.ok || !data.ok)throw Error(data.error || 'Could not save limits.');
+      mergeLeagueState(data.state);
+      UI.limitDraft={owner:draft.owner,status:'Limits saved.'+(data.rescinded?' Withdrew '+data.rescinded+' offer'+(data.rescinded===1?'':'s')+'.':'')};
+      return;
+    }
+    throw Error('The offers changed while you were reviewing them. Please save again.');
+  }catch(error){draft.status=error.message;}
+  finally{UI.submitting=false;render();}
+}
+
+function bindRecruitingLimits(){
+  const save=document.getElementById('rb-save-limits');
+  if(!save)return;
+  save.onclick=saveRecruitingLimits;
+  document.getElementById('rb-reload-limits').onclick=async()=>{
+    if(UI.submitting)return;
+    UI.limitDraft=null;
+    await syncLeagueState(false,{force:true});
+    render();
+  };
+  document.querySelectorAll('[data-limit]').forEach(input=>input.oninput=()=>{
+    input.parentElement.dataset.reached=String(input.value.trim()!=='' && Number(input.dataset.used)>=Number(input.value));
+    UI.limitDraft=readLimitDraft();
+    document.getElementById('rb-limit-status').textContent=UI.limitDraft.status='Unsaved changes';
+  });
+}
+
 function renderConditionalRescinds(){
   const rules = rulesForTeam(SESSION.team);
   let html = '<div class="rb-card rb-rescind-center" id="rb-rescind-center" data-owner="' + escapeHtml(SESSION?.discordId+':'+SESSION?.team+':'+conditionalClassKey()) + '" tabindex="-1" style="padding:18px 20px;margin-bottom:14px;scroll-margin-top:80px;">';
   html += '<div class="rb-h" style="font-size:18px;margin-bottom:6px;">Rescind Center</div>';
   html += '<div style="font-size:13px;color:var(--slate);margin-bottom:12px;">Automatically withdraw offers when your commitment goal is met.</div>';
+  html += renderRecruitingLimits();
   if (rules.length){
     html += '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">';
     rules.forEach(function(rule){
@@ -3965,7 +4070,7 @@ function renderConditionalRescinds(){
   }
   html += '<div class="rb-card" style="padding:12px;background:var(--panel-alt);">';
   html += '<div class="rb-h" style="font-size:14px;margin-bottom:10px;">Conditional Rule</div>';
-  html += '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;">After<input class="rb-input" id="rb-cond-count" aria-label="Total commitments needed" style="width:72px;" type="number" min="1" max="200" value="1">total commitments</label><p style="font-size:12px;color:var(--slate);margin:6px 0 12px;">Already-committed players count toward this total.</p>';
+  html += '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;">After<input class="rb-input" id="rb-cond-count" aria-label="Total commitments needed" style="width:72px;" type="number" min="1" max="200" value="1">total commitments</label><p style="font-size:12px;color:var(--slate);margin:6px 0 12px;">Existing commitments count. With Any type, scholarships and walk-ons count together. Use the caps above to track them separately.</p>';
   html += renderConditionalPlayers('trigger','Count commitments from');
   html += renderConditionalPlayers('target','Rescind offers to');
   html += renderConditionalPlayers('exclude','Keep offers to (exceptions)');
@@ -4352,7 +4457,7 @@ function currentOfferAutoPreview(){
       for(const key of ['id','name','position','rank','rating','overall','potential','commitTeam','commitType','everScholarship','offerMode'])prospects[id][key]=p[key];
       offersByProspect[id]=(DB.offersByProspect[id] || []).map(o=>({id:o.id,team:o.team,rescinded:o.rescinded,text:NZCFLAutoCommits.offerKind(DB,p,o)==='scholarship'?'Scholarship':'Walk-On'}));
     }
-    worker.postMessage({signature,state:{prospects,offersByProspect,recruitingStage:DB.recruitingStage,scholarshipCapacity:DB.scholarshipCapacity,bucksRemaining:DB.bucksRemaining,conditionalRescinds:DB.conditionalRescinds}});
+    worker.postMessage({signature,state:{prospects,offersByProspect,recruitingStage:DB.recruitingStage,scholarshipCapacity:DB.scholarshipCapacity,bucksRemaining:DB.bucksRemaining,conditionalRescinds:DB.conditionalRescinds,recruitingLimits:DB.recruitingLimits}});
   }catch{clearTimeout(offerAutoTimer);if(offerAutoWorker)offerAutoWorker.terminate();offerAutoWorker=null;result.pending=false;result.unavailable=true;}
   return result;
 }
@@ -5176,17 +5281,23 @@ async function requestBulkOffers(){
   if(!SESSION?.team || UI.submitting || offersLocked() || recruitingStage()!=='cpr')return;
   const ids=[...new Set(Array.from(document.querySelectorAll('[data-prospect-card][data-open-prospect]')).filter(card=>card.getClientRects().length && getComputedStyle(card).display!=='none').map(card=>card.getAttribute('data-open-prospect')))];
   const leaders=NZCFLCprRules.leaders(DB.fullRoster || []),players=[];
+  const key=teamKey(SESSION.team);
+  const limits=DB.recruitingLimits?.[key] && NZCFLRecruitingLimits.tracker(DB,{team:SESSION.team,active:true});
+  let limited=0;
   ids.forEach(function(id){
     const p=DB.prospects[id],offers=DB.offersByProspect[id] || [];
     if(!p || p.commitTeam || isPitchRecruit(p) || leaders[p.position]?.rank===p.rank || offers.some(o=>teamKey(o.team)===teamKey(SESSION.team)))return;
-    players.push({id,type:NZCFLCprRules.scholarshipRecruit(p,offers)?'scholarship':'walkon',name:p.name,position:p.position});
+    const type=NZCFLCprRules.scholarshipRecruit(p,offers)?'scholarship':'walkon';
+    if(limits?.offerError(key,p.position,type)){limited++;return;}
+    limits?.addOffer(key,type);
+    players.push({id,type,name:p.name,position:p.position});
   });
   await loadScholarshipTemplate();
-  UI.pendingBulkOffers={requestId:crypto.randomUUID(),players,skipped:ids.length-players.length,template:savedScholarshipTemplate(),useTemplate:false};render();
+  UI.pendingBulkOffers={requestId:crypto.randomUUID(),players,limited,skipped:ids.length-players.length,template:savedScholarshipTemplate(),useTemplate:false};render();
 }
 function renderBulkOfferConfirm(){
   const batch=UI.pendingBulkOffers,scholarships=batch.players.filter(p=>p.type==='scholarship').length;
-  return '<div style="position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:75;"><div class="rb-card rb-watchlist-bulk-dialog" role="dialog" aria-modal="true" aria-labelledby="rb-bulk-offer-title" style="max-height:90dvh;overflow:auto;"><h2 class="rb-h" id="rb-bulk-offer-title">Offer all shown?</h2><p>'+batch.players.length+' offers: '+scholarships+' scholarship · '+(batch.players.length-scholarships)+' walk-on.</p><p>Uses the players shown by your filters when you clicked. Pitch recruits, committed players, and players you already offered (including rescinded offers) are skipped.</p>'+templateUseControl('bulk',batch.template,batch.useTemplate)+'<p style="color:var(--gold);"><strong>'+(batch.useTemplate?'Scholarship offers use your template. Choose promises per player below; leave promises out of template text when using dropdowns.':'Scholarship offers contain only a header—no pitch, promises, or visits.')+' You cannot change the pitch body afterward.</strong></p><p>Format: '+escapeHtml(SESSION.team)+' offers POSITION NAME, followed by Scholarship or Walk-On. Changes since this preview may cause additional players to be skipped.</p><details><summary>Review players ('+batch.players.length+')</summary><ul style="max-height:200px;overflow:auto;padding-left:20px;">'+batch.players.map(p=>'<li>'+escapeHtml(p.name+' · '+p.position+' · '+(p.type==='scholarship'?'Scholarship':'Walk-On'))+(batch.useTemplate && p.type==='scholarship'?'<details data-bulk-template-player="'+escapeHtml(p.id)+'"><summary>Choose promises / preview</summary><div data-template-preview-wrap></div></details>':'')+'</li>').join('')+'</ul></details>'+(batch.error?'<p role="alert" style="color:var(--alert);">'+escapeHtml(batch.error)+'</p>':'')+'<div class="rb-watchlist-bulk-dialog-actions"><button class="rb-btn" id="rb-cancel-bulk-offers"'+(UI.submitting?' disabled':'')+'>Cancel</button><button class="rb-btn rb-btn-gold" id="rb-confirm-bulk-offers"'+(UI.submitting || !batch.players.length?' disabled':'')+'>'+(UI.submitting?'Submitting…':'Confirm '+batch.players.length+' offers')+'</button></div></div></div>';
+  return '<div style="position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:75;"><div class="rb-card rb-watchlist-bulk-dialog" role="dialog" aria-modal="true" aria-labelledby="rb-bulk-offer-title" style="max-height:90dvh;overflow:auto;"><h2 class="rb-h" id="rb-bulk-offer-title">Offer all shown?</h2><p>'+batch.players.length+' offers: '+scholarships+' scholarship · '+(batch.players.length-scholarships)+' walk-on.</p><p>Uses the players shown by your filters when you clicked. Pitch recruits, committed players, and players you already offered (including rescinded offers) are skipped.</p>'+(batch.limited?'<p>'+batch.limited+' skipped because of your Rescind Center limits. Available spots fill in the order shown.</p>':'')+templateUseControl('bulk',batch.template,batch.useTemplate)+'<p style="color:var(--gold);"><strong>'+(batch.useTemplate?'Scholarship offers use your template. Choose promises per player below; leave promises out of template text when using dropdowns.':'Scholarship offers contain only a header—no pitch, promises, or visits.')+' You cannot change the pitch body afterward.</strong></p><p>Format: '+escapeHtml(SESSION.team)+' offers POSITION NAME, followed by Scholarship or Walk-On. Changes since this preview may cause additional players to be skipped.</p><details><summary>Review players ('+batch.players.length+')</summary><ul style="max-height:200px;overflow:auto;padding-left:20px;">'+batch.players.map(p=>'<li>'+escapeHtml(p.name+' · '+p.position+' · '+(p.type==='scholarship'?'Scholarship':'Walk-On'))+(batch.useTemplate && p.type==='scholarship'?'<details data-bulk-template-player="'+escapeHtml(p.id)+'"><summary>Choose promises / preview</summary><div data-template-preview-wrap></div></details>':'')+'</li>').join('')+'</ul></details>'+(batch.error?'<p role="alert" style="color:var(--alert);">'+escapeHtml(batch.error)+'</p>':'')+'<div class="rb-watchlist-bulk-dialog-actions"><button class="rb-btn" id="rb-cancel-bulk-offers"'+(UI.submitting?' disabled':'')+'>Cancel</button><button class="rb-btn rb-btn-gold" id="rb-confirm-bulk-offers"'+(UI.submitting || !batch.players.length?' disabled':'')+'>'+(UI.submitting?'Submitting…':'Confirm '+batch.players.length+' offers')+'</button></div></div></div>';
 }
 async function submitBulkOffers(){
   const batch=UI.pendingBulkOffers;
@@ -6736,6 +6847,7 @@ function bindEvents(){
   if (cancelSingleRescindBtn) cancelSingleRescindBtn.onclick = cancelSingleRescind;
 
   document.querySelectorAll('[data-rule-panel]').forEach(panel=>panel.ontoggle=()=>{UI.rulePanels ||= {};UI.rulePanels[panel.dataset.rulePanel]=panel.open;});
+  bindRecruitingLimits();
   const ruleCount=document.getElementById('rb-cond-count');if(ruleCount)ruleCount.oninput=updateConditionalRulePreview;
   updateConditionalRulePreview();
   document.querySelectorAll('[data-conditional-players]').forEach(el=>el.onchange=updateConditionalRulePreview);

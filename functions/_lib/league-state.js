@@ -43,6 +43,7 @@ const STATE_FIELDS = [
   'offerSchedule',
   'dangerApprovals',
   'conditionalRescinds',
+  'recruitingLimits',
   'manualCommitOverrides',
 ];
 

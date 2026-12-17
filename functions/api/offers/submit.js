@@ -48,7 +48,8 @@ export async function onRequestPost({request,env,waitUntil}){
    const player=existingPlayer || {...row,id:pid,offerMode:mode?.rank===row.rank?'pitch':'values',coachCreated:true,stars:null};
    const offer={id:'o_'+user.discordId+'_'+body.requestId,requestId:body.requestId,team:user.team,coach:user.displayName || user.username || '',text,templatePromises:!!templateOffer,visits:{},promises:templateOffer?templateOffer.promises:body.quick?[]:(Array.isArray(body.promises)?body.promises.slice(0,3):[]),createdAt:receivedAt};
    if(body.quick)offer.offerType=quickType;
-   const error=globalThis.NZCFLTransferRules.pitchLimitError(text,player,'cpr') || globalThis.NZCFLWalkonLimit.error(state,player,offer);
+   const error=globalThis.NZCFLTransferRules.pitchLimitError(text,player,'cpr') || globalThis.NZCFLWalkonLimit.error(state,player,offer)
+     || globalThis.NZCFLRecruitingLimits.offerError(state,player,offer);
    if(error)return json({ok:false,error},{status:400});
    if(!existingPlayer){state.prospects[pid]=player;state.released[row.rank]=true;state.threads.push({id:'t_'+crypto.randomUUID(),title:row.name,prospectIds:[pid],stars:null,createdAt:receivedAt});}
    state.offersByProspect[pid]=[...offers,offer];

@@ -42,7 +42,13 @@ export async function onRequestPut({ request, env, waitUntil }) {
   if (Object.prototype.hasOwnProperty.call(body,'expectedUpdatedAt') && (previous && previous.updatedAt || null) !== body.expectedUpdatedAt) return json({ok:false,error:'The league changed before saving. Your draft is intact; try Save again.'},{status:409});
   // Rule configuration is changed through its own retry-safe endpoint, not stale board copies.
   const config=rules=>(rules || []).map(({lastTriggeredAt,lastMatchedCommitCount,lastRescindedCount,...rule})=>rule);
-  const classReset=accessLevel(env,user)==='commissioner' && (previous?.recruitingStage!==incoming.recruitingStage || JSON.stringify(previous?.fullRoster)!==JSON.stringify(incoming.fullRoster) || Object.keys(previous?.offersByProspect || {}).length>0 && Object.keys(incoming.offersByProspect || {}).length===0);
+  const resettingOffers=Object.keys(previous?.offersByProspect || {}).length>0 && !Object.keys(incoming.offersByProspect || {}).length;
+  const classReset=accessLevel(env,user)==='commissioner' && (previous?.recruitingStage!==incoming.recruitingStage || JSON.stringify(previous?.fullRoster)!==JSON.stringify(incoming.fullRoster) || resettingOffers);
+  // Coaches manage limits only through the versioned Rescind Center endpoint.
+  // Preserve them across legacy board saves, but clear them with the board.
+  if(classReset && (resettingOffers || globalThis.NZCFLWatchlistScope.classId(previous || {})!==globalThis.NZCFLWatchlistScope.classId(incoming))) incoming.recruitingLimits={};
+  else if(previous?.recruitingLimits) incoming.recruitingLimits=previous.recruitingLimits;
+  else delete incoming.recruitingLimits;
   if(!classReset && JSON.stringify(config(previous?.conditionalRescinds))!==JSON.stringify(config(incoming.conditionalRescinds)))return json({ok:false,error:'Conditional rules now save separately. Refresh this page to use the updated Rescind Center.'},{status:409});
   // Preserve new settings when an older open browser tab submits its existing payload.
   for (const field of ['scholarshipCapacity','bucksRemaining','currentWeek']) {
@@ -73,6 +79,16 @@ export async function onRequestPut({ request, env, waitUntil }) {
   if (capacityError) return json({ok:false,error:capacityError},{status:400});
   const scheduleError = globalThis.NZCFLOfferWindow.validate(incoming.offerSchedule);
   if (scheduleError) return json({ok:false,error:scheduleError},{status:400});
+  const limits=incoming.recruitingLimits && globalThis.NZCFLRecruitingLimits.tracker(incoming,{active:true});
+  // Older commissioner tabs can submit auto awards without simulating personal
+  // caps. Reject the whole batch, while keeping manual and imported commits intact.
+  if(limits)for(const [pid,override] of Object.entries(incoming.manualCommitOverrides || {})){
+    const p=incoming.prospects?.[pid];
+    if(override?.source!=='auto' || !p?.commitTeam || previous?.prospects?.[pid]?.commitTeam===p.commitTeam)continue;
+    const auto=globalThis.NZCFLAutoCommits;
+    const cap=limits.commitCap(auto.key(p.commitTeam),p.position,auto.commitKind(incoming,pid,p),true);
+    if(cap)return json({ok:false,error:'Auto commitments exceed the limit for '+p.commitTeam+' ('+cap+'). Refresh and run autos again.'},{status:400});
+  }
   for (const [pid, offers] of Object.entries(incoming.offersByProspect || {})) {
     const prospect = (incoming.prospects || {})[pid];
     for (const offer of (Array.isArray(offers) ? offers : [])) {
@@ -84,6 +100,13 @@ export async function onRequestPut({ request, env, waitUntil }) {
       if (!old && !offer.rescinded) {
         const capError = globalThis.NZCFLWalkonLimit.error(incoming, prospect, offer);
         if (capError) return json({ok:false,error:capError},{status:400});
+      }
+      if(limits && prospect && !prospect.commitTeam && !offer.rescinded && (!old || old.text!==offer.text)){
+        const type=globalThis.NZCFLAutoCommits.offerKind(incoming,prospect,offer);
+        if(!old || type!==globalThis.NZCFLAutoCommits.offerKind(incoming,prospect,old)){
+          const error=limits.offerError(globalThis.NZCFLAutoCommits.key(offer.team),prospect.position,type,true);
+          if(error)return json({ok:false,error},{status:400});
+        }
       }
       if (old && incoming.recruitingStage !== 'hs') {
         if (old.text !== offer.text && !globalThis.NZCFLOfferAmendments.allowed(old.text,offer.text,old.team,prospect)) return json({ok:false,error:'Only adding an offer header or upgrading a walk-on to scholarship is allowed. Pitch text cannot be edited.'},{status:400});
