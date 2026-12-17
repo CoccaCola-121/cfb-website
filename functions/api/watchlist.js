@@ -23,55 +23,106 @@ function present(ids, state) {
   return [...new Set(Array.isArray(ids) ? ids : [])].filter(id =>
     typeof id === 'string' && Object.prototype.hasOwnProperty.call(state.prospects || {},id));
 }
+// Flags belong to a class. Auto-removal choices follow the team into its next class.
+function readRow(ctx,db){
+  return db.prepare(`SELECT w.ids,w.version,p.committed,p.rescinded
+    FROM private_watchlists w LEFT JOIN private_watchlist_preferences p ON p.team=?
+    WHERE w.key=?`).bind(teamKey(ctx.team),ctx.key).first();
+}
 async function stored(ctx,env){
-  if(!env.LEAGUE_DB)throw Error('D1 is required for watchlist saves.');
-  await env.LEAGUE_DB.prepare('CREATE TABLE IF NOT EXISTS private_watchlists (key TEXT PRIMARY KEY, ids TEXT NOT NULL, version INTEGER NOT NULL)').run();
-  let row=await env.LEAGUE_DB.prepare('SELECT ids,version FROM private_watchlists WHERE key=?').bind(ctx.key).first();
+  const db=env.LEAGUE_DB;
+  if(!db)throw Error('D1 is required for watchlist saves.');
+  await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS private_watchlists (key TEXT PRIMARY KEY, ids TEXT NOT NULL, version INTEGER NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS private_watchlist_preferences (team TEXT PRIMARY KEY, committed INTEGER NOT NULL, rescinded INTEGER NOT NULL)')
+  ]);
+  let row=await readRow(ctx,db);
   if(!row){
     const ids=present(await env.AUTH_KV.get(ctx.key,'json'),ctx.state);
-    await env.LEAGUE_DB.prepare('INSERT OR IGNORE INTO private_watchlists(key,ids,version) VALUES(?,?,0)').bind(ctx.key,JSON.stringify(ids)).run();
-    row=await env.LEAGUE_DB.prepare('SELECT ids,version FROM private_watchlists WHERE key=?').bind(ctx.key).first();
+    await db.prepare('INSERT OR IGNORE INTO private_watchlists(key,ids,version) VALUES(?,?,0)').bind(ctx.key,JSON.stringify(ids)).run();
+    row=await readRow(ctx,db);
   }
   return row;
+}
+function fail(error,status=400){
+  return json({ok:false,error},{status,headers:cacheHeaders});
+}
+
+// Enforce the settings on every load and edit, including changes made while
+// the coach was offline. Persist removals so switching off won't restore flags.
+async function syncList(ctx,env,body){
+  const db=env.LEAGUE_DB,own=teamKey(ctx.team);
+  const setting=body?.action==='auto-remove',cleanup=body?.action==='cleanup';
+  let remove;
+  if(body){
+    if((cleanup || setting) && teamKey(body.team)!==own)return fail('Your team changed. Refresh your watchlist.',409);
+    const valid=id=>typeof id==='string' && Object.hasOwn(ctx.state.prospects || {},id);
+    if(setting){
+      if(!['committed','rescinded'].includes(body.group) || typeof body.enabled!=='boolean')return fail('Choose a valid auto-removal setting.');
+    }else if(cleanup || body.action==='add-many'){
+      if(!Array.isArray(body.ids) || body.ids.length>5000 || !body.ids.every(valid))return fail('Select valid players and an action.');
+      if(cleanup){
+        if(!['committed','rescinded','both'].includes(body.group) || !body.ids.length)return fail('Select a group to remove.');
+        // Recheck only the confirmed players. Leave unrelated flags alone.
+        const groups=globalThis.NZCFLWatchlistScope.cleanupGroups(ctx.state,body.ids,ctx.team,teamKey);
+        remove=new Set(groups[body.group]);
+      }
+    }else if(body.action!=='clear' && (body.action || !valid(body.prospectId) || typeof body.flagged!=='boolean')){
+      return fail('Select valid players and an action.');
+    }
+  }
+
+  let row=await stored(ctx,env);
+  for(let attempt=0;attempt<8;attempt++){
+    const ids=present(JSON.parse(row.ids),ctx.state);
+    const autoRemove={committed:!!row.committed,rescinded:!!row.rescinded};
+    let next=ids;
+    if(setting)autoRemove[body.group]=body.enabled;
+    else if(cleanup)next=ids.filter(id=>!remove.has(id));
+    else if(body?.action==='clear')next=[];
+    else if(body?.action==='add-many')next=[...new Set([...ids,...body.ids])];
+    else if(body)next=body.flagged?[...new Set([...ids,body.prospectId])]:ids.filter(id=>id!==body.prospectId);
+
+    if(autoRemove.committed || autoRemove.rescinded){
+      next=next.filter(id=>!globalThis.NZCFLWatchlistScope.shouldRemove(ctx.state,id,own,teamKey,autoRemove));
+    }
+    const response={ok:true,ids:next,autoRemove,cycleKey:ctx.cycleKey,version:row.version};
+    if(!body && ids.length===next.length)return json(response,{headers:cacheHeaders});
+
+    // The preference change and removals share one transaction and version
+    // guard. On a concurrent flag edit, recompute from the winning row.
+    const update=db.prepare('UPDATE private_watchlists SET ids=?,version=version+1 WHERE key=? AND version=?')
+      .bind(JSON.stringify(next),ctx.key,row.version);
+    let result;
+    if(setting){
+      const save=db.prepare(`INSERT INTO private_watchlist_preferences(team,committed,rescinded)
+        SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM private_watchlists WHERE key=? AND version=?)
+        ON CONFLICT(team) DO UPDATE SET committed=excluded.committed,rescinded=excluded.rescinded`)
+        .bind(own,Number(autoRemove.committed),Number(autoRemove.rescinded),ctx.key,row.version);
+      [,result]=await db.batch([save,update]);
+    }else result=await update.run();
+    if(result.meta.changes){
+      response.version++;
+      if(cleanup || setting)response.removed=ids.length-next.length;
+      return json(response,{headers:cacheHeaders});
+    }
+    row=await readRow(ctx,db);
+  }
+  return fail('Watchlist changed elsewhere. Please retry.',409);
 }
 export async function onRequestGet({request,env}){
  try{
   const ctx=await context(request,env);if(ctx.error)return ctx.error;
   const expected=new URL(request.url).searchParams.get('cycleKey');
   if(expected!==null && expected!==ctx.cycleKey)return changedCycle();
-  const row=await stored(ctx,env);
-  return json({ok:true,ids:present(JSON.parse(row.ids),ctx.state),version:row.version,cycleKey:ctx.cycleKey},{headers:cacheHeaders});
- }catch{return json({ok:false,error:'Could not load your team watchlist.'},{status:503,headers:cacheHeaders});}
+  return await syncList(ctx,env,null);
+ }catch{return fail('Could not load your team watchlist.',503);}
 }
 export async function onRequestPost({request,env}){
  try{
   const ctx=await context(request,env);if(ctx.error)return ctx.error;
-  const body=await request.json().catch(()=>({}));
-  if(body.cycleKey!==ctx.cycleKey)return changedCycle();
-  const valid=id=>typeof id==='string' && Object.prototype.hasOwnProperty.call(ctx.state.prospects || {},id);
-  const cleanup=body.action==='cleanup';
-  const batch=cleanup || body.action==='add-many';
-  if(body.action!=='clear' && (batch ? !Array.isArray(body.ids) || body.ids.length>5000 || !body.ids.every(valid) : !valid(body.prospectId) || typeof body.flagged!=='boolean'))return json({ok:false,error:'Select valid players and an action.'},{status:400,headers:cacheHeaders});
-  let remove;
-  if(cleanup){
-    if(teamKey(body.team)!==teamKey(ctx.team))return json({ok:false,error:'Your team changed. Refresh your watchlist.'},{status:409,headers:cacheHeaders});
-    if(!['committed','rescinded','both'].includes(body.group) || !body.ids.length)return json({ok:false,error:'Select a group to remove.'},{status:400,headers:cacheHeaders});
-    // Recheck the confirmed players against the current board. Leave new flags alone.
-    const groups=globalThis.NZCFLWatchlistScope.cleanupGroups(ctx.state,body.ids,ctx.team,teamKey);
-    remove=new Set(groups[body.group]);
-  }
-  let row=await stored(ctx,env);
-  for(let attempt=0;attempt<8;attempt++){
-    const ids=present(JSON.parse(row.ids),ctx.state);
-    let next;
-    if(cleanup)next=ids.filter(id=>!remove.has(id));
-    else if(body.action==='clear')next=[];
-    else if(body.action==='add-many')next=[...new Set([...ids,...body.ids])];
-    else next=body.flagged?[...new Set([...ids,body.prospectId])]:ids.filter(id=>id!==body.prospectId);
-    const result=await env.LEAGUE_DB.prepare('UPDATE private_watchlists SET ids=?,version=version+1 WHERE key=? AND version=?').bind(JSON.stringify(next),ctx.key,row.version).run();
-    if(result.meta.changes)return json({ok:true,ids:next,version:row.version+1,cycleKey:ctx.cycleKey,...(cleanup?{removed:ids.length-next.length}:{})},{headers:cacheHeaders});
-    row=await env.LEAGUE_DB.prepare('SELECT ids,version FROM private_watchlists WHERE key=?').bind(ctx.key).first();
-  }
-  return json({ok:false,error:'Watchlist changed elsewhere. Please retry.'},{status:409,headers:cacheHeaders});
- }catch{return json({ok:false,error:'Could not save your team watchlist. Try again.'},{status:503,headers:cacheHeaders});}
+  const body=await request.json().catch(()=>null);
+  if(body?.cycleKey!==ctx.cycleKey)return changedCycle();
+  return await syncList(ctx,env,body);
+ }catch{return fail('Could not save your team watchlist. Try again.',503);}
 }

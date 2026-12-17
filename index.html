@@ -66,6 +66,21 @@
 .rb-watchlist-cleanup small { display:block; font-size:12px; color:var(--slate); }
 .rb-watchlist-cleanup .rb-mono { margin-left:auto; color:var(--slate); }
 .rb-watchlist-cleanup .rb-watchlist-bulk-dialog-actions { margin-top:20px; }
+.rb-watchlist-auto { display:flex; flex-wrap:wrap; align-items:center; gap:8px 24px; padding:12px 16px; margin-bottom:16px; }
+.rb-watchlist-auto h3 { font-size:16px; margin:0; }
+.rb-watchlist-auto p { font-size:12px; color:var(--slate); margin:3px 0 0; }
+.rb-watchlist-auto > div:first-child { flex:1 1 260px; }
+.rb-watchlist-auto .rb-toggle { min-height:44px; justify-content:space-between; font-size:13px; font-weight:600; color:var(--chalk); }
+.rb-watchlist-auto input:focus-visible + .rb-switch-track { outline:2px solid var(--accent-hover); outline-offset:3px; }
+.rb-watchlist-auto input:disabled + .rb-switch-track { opacity:.6; cursor:wait; }
+.rb-watchlist-auto [role=status] { flex-basis:100%; color:var(--chalk); }
+.rb-watchlist-auto [role=status]:empty { display:none; }
+@media(max-width:760px){
+  .rb-watchlist-auto { gap:0; }
+  .rb-watchlist-auto > div:first-child, .rb-watchlist-auto .rb-toggle { flex-basis:100%; }
+  .rb-watchlist-auto > div:first-child { margin-bottom:6px; }
+  .rb-watchlist-auto .rb-toggle + .rb-toggle { border-top:1px solid var(--hairline); }
+}
 @media(max-width:600px){
   .rb-watchlist-cleanup { padding:18px; }
   .rb-watchlist-bulk-row { gap:8px; }
@@ -92,7 +107,7 @@
 
 <script src="/team-branding.js" onerror="this.onerror=null;this.src='/team-branding.js?retry=1'"></script>
 <script src="/team-status.js" onerror="this.onerror=null;this.src='/team-status.js?retry=1'"></script>
-<script src="/watchlist-scope.js?v=cleanup" onerror="this.onerror=null;this.src='/watchlist-scope.js?v=cleanup&retry=1'"></script>
+<script src="/watchlist-scope.js?v=auto-remove" onerror="this.onerror=null;this.src='/watchlist-scope.js?v=auto-remove&retry=1'"></script>
 <script src="/offer-amendments.js" onerror="this.onerror=null;this.src='/offer-amendments.js?retry=1'"></script>
 <script src="/scholarship-template.js" onerror="this.onerror=null;this.src='/scholarship-template.js?retry=1'"></script>
 <script src="/default-class-2062.js" onerror="this.onerror=null;this.src='/default-class-2062.js?retry=1'"></script>
@@ -5307,6 +5322,17 @@ function bindCoachRecap(){
 }
 function watchlistCycleKey(){return NZCFLWatchlistScope.key(DB);}
 function watchlistContextMatches(team,cycleKey){return !!SESSION && teamKey(SESSION.team)===team && watchlistCycleKey()===cycleKey;}
+function watchlistAutoExcludes(id){
+  return NZCFLWatchlistScope.shouldRemove(DB,id,UI.watchlistTeam,teamKey,UI.watchlistAuto);
+}
+function applyWatchlistResponse(data,team,cycleKey){
+  if(!watchlistContextMatches(team,cycleKey) || data.cycleKey!==cycleKey || (data.version ?? 0)<(UI.watchlistVersion ?? -1))return false;
+  UI.watchlistVersion=data.version ?? 0;
+  UI.watchlistIds=Array.isArray(data.ids)?data.ids:[];
+  UI.watchlistAuto=data.autoRemove || {committed:false,rescinded:false};
+  UI.watchlistLoaded=true;
+  return true;
+}
 function syncWatchlistScope(load=true){
   const team=teamKey(SESSION?.team),cycleKey=watchlistCycleKey();
   if(UI.watchlistTeam!==team || UI.watchlistCycleKey!==cycleKey){
@@ -5314,8 +5340,16 @@ function syncWatchlistScope(load=true){
     UI.watchlistTeam=team;UI.watchlistStage=recruitingStage();UI.watchlistCycleKey=cycleKey;
     UI.watchlistError='';UI.watchlistLoadingScope='';UI.pendingWatchlistBulk=null;UI.watchlistBulkSaving=false;
     UI.watchlistNumbers='';UI.watchlistNumberStatus='';UI.watchlistOfferFilter='all';
+    UI.watchlistAuto=null;UI.watchlistAutoStatus='';UI.watchlistAutoSync=null;
   }
-  if(load && team && UI.view!=='setup' && !settingsDraft && !UI.watchlistLoaded && !UI.watchlistError && apiAvailable())void loadWatchlist();
+  if(!load || !team || UI.view==='setup' || settingsDraft || UI.watchlistError || !apiAvailable() || UI.watchlistLoadingScope || UI.watchlistBulkSaving)return;
+  if(!UI.watchlistLoaded){void loadWatchlist();return;}
+  // Reconcile a new commitment or rescind seen in a live board update, even
+  // while the coach is on another page. The server checks the authoritative board.
+  if((UI.watchlistAuto?.committed || UI.watchlistAuto?.rescinded) && UI.watchlistAutoSync!==DB.updatedAt && UI.watchlistIds.some(watchlistAutoExcludes)){
+    UI.watchlistAutoSync=DB.updatedAt;
+    void loadWatchlist();
+  }
 }
 async function loadWatchlist(){
   if (!SESSION?.team || !apiAvailable() || settingsDraft) return;
@@ -5330,25 +5364,23 @@ async function loadWatchlist(){
     if (!type.includes('application/json')) throw Error('Watchlist is temporarily unavailable. Please retry shortly.');
     const data = await response.json();
     if (!response.ok || !data.ok) throw Error(data.error || 'Watchlist could not be loaded.');
-    if (!watchlistContextMatches(team,cycleKey) || data.cycleKey!==cycleKey) return;
-    if((data.version ?? 0)<(UI.watchlistVersion ?? -1))return;
-    UI.watchlistVersion=data.version ?? 0;
-    UI.watchlistIds = Array.isArray(data.ids) ? data.ids : [];
-    UI.watchlistLoaded = true;
+    if(!applyWatchlistResponse(data,team,cycleKey))return;
   } catch(error) { if (watchlistContextMatches(team,cycleKey)) { UI.watchlistLoaded = false; UI.watchlistError = error.message || 'Watchlist unavailable.'; } }
   finally{if(UI.watchlistLoadingScope===scope)UI.watchlistLoadingScope='';}
   renderAfterWatchlist();
 }
 function renderWatchlistFlag(pid){
   const active = UI.watchlistIds.includes(pid);
-  const disabled = !UI.watchlistLoaded || UI.watchlistBulkSaving || !!UI.watchlistPending[pid];
-  return '<button type="button" class="rb-watchlist-flag" data-watchlist-flag="' + escapeHtml(pid) + '" aria-pressed="' + active + '" aria-label="' + (active ? 'Remove from My Watchlist' : 'Add to My Watchlist') + '" title="' + (active ? 'Remove from My Watchlist' : 'Add to My Watchlist') + '"' + (disabled ? ' disabled' : '') + '><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M3 1.5v21h2V14c4-2.4 6 2.5 12-1.4V2.9C11 6.8 9 .2 5 2.3v-.8H3z"/></svg></button>';
+  const excluded=!active && watchlistAutoExcludes(pid);
+  const disabled = excluded || !UI.watchlistLoaded || UI.watchlistBulkSaving || !!UI.watchlistPending[pid];
+  const label=excluded?'Excluded by auto-removal in My Watchlist':active?'Remove from My Watchlist':'Add to My Watchlist';
+  return '<button type="button" class="rb-watchlist-flag" data-watchlist-flag="' + escapeHtml(pid) + '" aria-pressed="' + active + '" aria-label="' + label + '" title="' + label + '"' + (disabled ? ' disabled' : '') + '><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M3 1.5v21h2V14c4-2.4 6 2.5 12-1.4V2.9C11 6.8 9 .2 5 2.3v-.8H3z"/></svg></button>';
 }
 function visibleUnflaggedBoardIds(){
   return [...new Set(Array.from(document.querySelectorAll('[data-prospect-card][data-open-prospect]'))
     .filter(card => card.style.display !== 'none')
     .map(card => card.getAttribute('data-open-prospect')))]
-    .filter(pid => !!DB.prospects[pid] && !UI.watchlistIds.includes(pid));
+    .filter(pid => !!DB.prospects[pid] && !UI.watchlistIds.includes(pid) && !watchlistAutoExcludes(pid));
 }
 async function requestBulkOffers(){
   if(!SESSION?.team || UI.submitting || offersLocked() || recruitingStage()!=='cpr')return;
@@ -5445,8 +5477,7 @@ async function confirmWatchlistBulk(){
     if (!(response.headers.get('content-type') || '').includes('application/json')) throw Error('Watchlist is temporarily unavailable. Please retry shortly.');
     const data=await response.json();
     if (!response.ok || !data.ok) throw Error(data.error || 'Could not update watchlist.');
-    if (watchlistContextMatches(team,cycleKey) && data.cycleKey===cycleKey && (data.version ?? 0)>=(UI.watchlistVersion ?? -1)){
-      UI.watchlistIds=Array.isArray(data.ids)?data.ids:[];UI.watchlistVersion=data.version ?? 0;
+    if (applyWatchlistResponse(data,team,cycleKey)){
       if(pending.action==='cleanup')UI.lastSummary={errorText:'Removed '+data.removed+' '+(data.removed===1?'player':'players')+' from your watchlist.',dismissAt:Date.now()+6000};
     }
   } catch(error) { if(watchlistContextMatches(team,cycleKey))UI.lastSummary={errorText:error.message || 'Could not update watchlist.'}; }
@@ -5463,8 +5494,7 @@ async function toggleWatchlist(pid){
     if (!type.includes('application/json')) throw Error('Watchlist API returned a webpage instead of saving.');
     const data=await response.json();
     if (!response.ok || !data.ok) throw Error(data.error || 'Watchlist change was not saved.');
-    if (!watchlistContextMatches(team,cycleKey) || data.cycleKey!==cycleKey) return;
-    if((data.version ?? 0)>=(UI.watchlistVersion ?? -1)){UI.watchlistIds=Array.isArray(data.ids)?data.ids:[];UI.watchlistVersion=data.version ?? 0;}
+    applyWatchlistResponse(data,team,cycleKey);
   } catch(error) {
     if(watchlistContextMatches(team,cycleKey))UI.lastSummary={errorText:error.message || 'Could not save watchlist change.'};
   } finally { delete pendingMap[pid]; renderAfterWatchlist(); }
@@ -5482,11 +5512,50 @@ async function addWatchlistNumbers(){
   if(recruitingStage()==='cpr' || !UI.watchlistLoaded || UI.watchlistBulkSaving)return;
   const result=watchlistNumbers(UI.watchlistNumbers || '');
   if(result.unknown.length || !result.ids.length){UI.watchlistNumberStatus=result.unknown.length?'Not found or ambiguous: '+result.unknown.join(', '):'Enter player numbers first.';renderAfterWatchlist();return;}
-  const ids=result.ids.filter(id=>!UI.watchlistIds.includes(id));
-  if(!ids.length){UI.watchlistNumberStatus='These players are already on your watchlist.';renderAfterWatchlist();return;}
+  const available=result.ids.filter(id=>!UI.watchlistIds.includes(id));
+  const ids=available.filter(id=>!watchlistAutoExcludes(id));
+  const skipped=available.length-ids.length;
+  if(!ids.length){UI.watchlistNumberStatus=skipped?'Auto-removal excludes these players.':'These players are already on your watchlist.';renderAfterWatchlist();return;}
   UI.pendingWatchlistBulk={action:'add-many',ids,count:ids.length};
   await confirmWatchlistBulk();
-  if(ids.every(id=>UI.watchlistIds.includes(id))){UI.watchlistNumbers='';UI.watchlistNumberStatus=ids.length+' players added.';renderAfterWatchlist();}
+  if(ids.every(id=>UI.watchlistIds.includes(id))){UI.watchlistNumbers='';UI.watchlistNumberStatus=ids.length+(ids.length===1?' player':' players')+' added.'+(skipped?' Auto-removal skipped '+skipped+'.':'');renderAfterWatchlist();}
+}
+function renderWatchlistAuto(){
+  const controls=[['committed','Committed recruits'],['rescinded','My rescinds']].map(([group,label])=>
+    '<label class="rb-toggle"><span>'+label+'</span><input type="checkbox" role="switch" data-watchlist-auto="'+group+'"'+
+    (UI.watchlistAuto?.[group]?' checked':'')+(UI.watchlistBulkSaving?' disabled':'')+
+    '><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label>'
+  ).join('');
+  return '<section class="rb-card rb-watchlist-auto" aria-labelledby="rb-watchlist-auto-title">'+
+    '<div><h3 class="rb-h" id="rb-watchlist-auto-title">Auto-remove</h3>'+
+    '<p>Remove flags when recruits commit to any school or your team withdraws its offer. Settings carry over to future classes.</p></div>'+
+    controls+'<p role="status">'+escapeHtml(UI.watchlistAutoStatus || '')+'</p></section>';
+}
+async function setWatchlistAuto(group,enabled){
+  if(!SESSION?.team || !UI.watchlistLoaded || UI.watchlistBulkSaving || !['committed','rescinded'].includes(group))return;
+  const team=teamKey(SESSION.team),cycleKey=watchlistCycleKey(),pendingMap=UI.watchlistPending;
+  if(enabled){
+    const count=NZCFLWatchlistScope.cleanupGroups(DB,UI.watchlistIds,team,teamKey)[group].length;
+    if(count && !window.confirm('This will remove '+count+' matching '+(count===1?'flag':'flags')+' now, including any hidden by filters. Turning this off later won’t restore them. Enable auto-removal?')){
+      renderAfterWatchlist();return;
+    }
+  }
+  UI.watchlistBulkSaving=true;UI.watchlistAutoStatus='Saving…';renderAfterWatchlist();
+  try{
+    const body={action:'auto-remove',team,cycleKey,group,enabled};
+    const {response,data}=await offerRequest('/api/watchlist',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)},15000,'Could not confirm this setting. Refresh your watchlist.');
+    if(!response.ok || !data?.ok || !data.autoRemove)throw Error(data?.error || 'Could not save auto-removal.');
+    if(applyWatchlistResponse(data,team,cycleKey)){
+      UI.watchlistAutoStatus=data.removed?'Saved. Removed '+data.removed+(data.removed===1?' flag.':' flags.'):'Saved.';
+    }
+  }catch(error){
+    if(watchlistContextMatches(team,cycleKey))UI.watchlistAutoStatus=error.message || 'Could not save auto-removal.';
+  }finally{
+    if(UI.watchlistPending===pendingMap){
+      UI.watchlistBulkSaving=false;renderAfterWatchlist();
+      document.querySelector('[data-watchlist-auto="'+group+'"]')?.focus({preventScroll:true});
+    }
+  }
 }
 function renderWatchlist(){
   if (!UI.watchlistLoaded) return '<div class="rb-card" style="padding:24px;"><div class="rb-h" style="font-size:20px;margin-bottom:12px;">My Watchlist</div><p role="status">' + escapeHtml(UI.watchlistError || 'Loading your team watchlist…') + '</p><button class="rb-btn" id="rb-retry-watchlist">Retry</button></div>';
@@ -5583,6 +5652,7 @@ function renderThreadProspectList(t, options){
   let html = '<div' + (recruitingStage() === 'cpr' && !isWatchlist ? ' class="rb-cpr-board-heading"' : '') + '><div><div class="rb-h" style="font-size:20px;margin-bottom:4px;">' + escapeHtml(t.title) + '</div>';
   html += '<div class="rb-cpr-board-description" style="font-size:13px;color:var(--slate);' + (recruitingStage() === 'cpr' && !isWatchlist ? '' : 'margin-bottom:18px;') + '">' + (isWatchlist ? 'Flagged players for your team.' : (recruitingStage() === 'transfer' ? 'Transfers in class-sheet order. 800-word pitches; offer headers excluded.' : (recruitingStage() === 'cpr' ? 'Free agents meeting position minimums, plus coach-created threads.' : rankRangeForThread(t) + ' on the board. Offers from every team stay visible here.'))) + '</div></div>';
   if (recruitingStage() === 'cpr' && !isWatchlist) html += renderCprCreate();
+  if(isWatchlist)html+=renderWatchlistAuto();
   if(isWatchlist)html+='<div style="margin-bottom:16px;"><div id="rb-watchlist-offer-label" style="font-size:12px;color:var(--slate);margin-bottom:6px;">My offers</div><div class="rb-segmented" role="group" aria-labelledby="rb-watchlist-offer-label">'+[['inactive','Inactive','No active offer from your team, including rescinded offers'],['all','All','All watchlisted players'],['active','Active','Active offers from your team']].map(([value,label,hint])=>'<button type="button" data-watchlist-offer-filter="'+value+'" aria-pressed="'+((UI.watchlistOfferFilter || 'all')===value)+'" title="'+hint+'">'+label+'</button>').join('')+'</div></div>';
   else if (recruitingStage() === 'cpr') html += '<label class="rb-toggle"'+'><span>Hide my offers</span><input type="checkbox" id="rb-hide-my-offers" ' + (UI.hideMyOffers ? 'checked' : '') + ' /><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label>';
   html += '</div>';
@@ -6844,6 +6914,9 @@ function bindEvents(){
   const retryWatchlist=document.getElementById('rb-retry-watchlist'); if(retryWatchlist) retryWatchlist.onclick=loadWatchlist;
   const numbers=document.getElementById('rb-watchlist-numbers');if(numbers)numbers.oninput=()=>{UI.watchlistNumbers=numbers.value;};
   const addNumbers=document.getElementById('rb-add-watchlist-numbers');if(addNumbers)addNumbers.onclick=addWatchlistNumbers;
+  document.querySelectorAll('[data-watchlist-auto]').forEach(input=>{
+    input.onchange=()=>setWatchlistAuto(input.dataset.watchlistAuto,input.checked);
+  });
   document.querySelectorAll('[data-watchlist-bulk]').forEach(button=>{
     button.onclick=()=>requestWatchlistBulk(button.dataset.watchlistBulk);
   });

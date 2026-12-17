@@ -12,7 +12,7 @@ assert(boot > 0, 'The app bootstrap must be identifiable without executing netwo
 const source = script.slice(0, boot) + `
   globalThis.app = { DB, UI, committedPromiseOffers, massRescindMatches, confirmMassRescind, saveRescinds, archiveCurrentCycle, archiveSeasonValue, currentOfferAutoPreview, autoPreviewStatus, updateConditionalRulePreview, importEarlyDeclarees, renderEarlyDeclareesSettings, expireSuspendedRequests, saveSuspendedOffer, restoreSuspendedOffer, renderProspectDetail, renderProspectVisits, syncLeagueState, syncSubmitModalLock, offerRequest, watchlistNumbers, renderWatchlist, submitHighSchoolOffer, ownOfferTypeBadge, renderOwnTypeFilter, mergeLeagueState, renderOfferAmendments, captureOfferDraft, readOfferDraft, clearOfferDraft, offerDraftKey, applyConditionalRescinds, readRescindRuleForm, validateRescindRuleDraft, requestQuickWalkon, renderQuickWalkonConfirm, canQuickOfferWalkon, quickOfferWalkon, renderQuickWalkon, renderProspectBoardCard, scheduleSummaryCountdown, dismissSummaryBanner, bindFloatingSubmit, extractPromises, cleanDisplayPromises, readCprBoard, updateBucksEntries, renderBucksSettings, renderCprProfile, cprPreviousSchool, ensureCprScholarshipThreads, renderAutoCommitSettings, stageAutoCommits, readScholarshipCapacity, buildPromiseArchive, parseCsvRows, offerCountForProspect, refreshScholarshipHistory, submitCprOffer, renderSubmitModal, createCprPlayer, loadClassData, resetOfferWindow, setOffersLocked, offersLocked, pendingCommitChanges, restoreSettingsDraft, renderOfferBlock, renderRescindFilterFields, renderVisitLedger, visibleBoardProspectIds, setRecruitingStage, requestReset, approveDangerReset, beginSettingsDraft, hasSettingsChanges, canLeaveSettings, saveSettingsChanges, saveDBNow, leagueStatePayload, mergeSettingsValue, updateCommitsFromSheet, runBackupNow, setTransferFilter, renderTransferFilters, renderClassSetup, requestManualCommitOverride, applyManualCommitOverride, requestClearCommit, clearManualCommitOverride, applyManualCommitOverrides, clearRecruitingBoard, findProspectFromSheetRow, transferCardStyle, parseFullClass, prospectFromRosterRow, confirmTransferImport, releaseSingleStageBoard, addOfferDirect, render, renderNav, navigateTo, applyRoute, setReady(){ dbReady = true; sessionReady = true; }, renderFeed, renderBoardSearchResults, renderTeamsPage,
     renderThreadProspectList, renderProspectDetail, builtInTeamBranding, getTeamBranding, allTeamBrands, activeTeamBrands, isTeamAvailable, teamMatchesForQuery, updatePitchCheck,
-    loadWatchlist, toggleWatchlist, requestWatchlistBulk, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
+    loadWatchlist, toggleWatchlist, requestWatchlistBulk, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, setWatchlistAuto, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
     setSession(value){ SESSION = value; } };
@@ -2032,6 +2032,44 @@ test('watchlist cleanup counts hidden recruits once and submits only the group c
  assert.deepEqual(Array.from(app.UI.watchlistIds),['r2','r3']);
  assert.equal(app.UI.pendingWatchlistBulk,null);
  assert.match(app.UI.lastSummary.errorText,/Removed 1 player /);
+});
+
+test('watchlist switches confirm removals and refresh matching flags after board changes',async()=>{
+ const {app,context}=harness();context.window.location.protocol='https:';
+ app.UI.view='watchlist';
+ let loads=0,posts=0;
+ const cycleKey=app.watchlistCycleKey(),autoRemove={committed:false,rescinded:false};
+ context.fetch=async(url,options)=>{
+  if(options.method==='POST'){
+   const body=JSON.parse(options.body);
+   assert.equal(body.action,'auto-remove');
+   autoRemove[body.group]=body.enabled;posts++;
+  }else loads++;
+  const ids=loads>1?['r3']:posts?['r2','r3']:['r1','r2','r3'];
+  return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,ids,autoRemove:{...autoRemove},version:loads+posts,cycleKey})};
+ };
+ await app.loadWatchlist();
+ context.window.confirm=message=>{assert.match(message,/1 matching flag/);return false;};
+ await app.setWatchlistAuto('committed',true);
+ assert.equal(posts,0);assert.equal(app.UI.watchlistAuto.committed,false);
+ context.window.confirm=()=>true;
+ await app.setWatchlistAuto('committed',true);
+ const html=app.renderWatchlist();
+ assert.match(html,/data-watchlist-auto="committed" checked/);
+ assert.doesNotMatch(html,/data-watchlist-auto="rescinded" checked/);
+ assert.match(app.renderWatchlistFlag('r1'),/Excluded by auto-removal.*disabled/);
+ app.mergeLeagueState({...app.leagueStatePayload(),updatedAt:2,offersByProspect:{r2:[{team:'Michigan State',rescinded:true}]}});
+ assert.equal(loads,1,'The disabled rule cannot request cleanup');
+ app.DB.prospects.r2.commitTeam='UCLA';
+ app.mergeLeagueState({...app.leagueStatePayload(),updatedAt:3});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(loads,2);
+ assert.deepEqual(Array.from(app.UI.watchlistIds),['r3']);
+ context.fetch=async()=>({ok:false,json:async()=>({ok:false,error:'Save failed'})});
+ await app.setWatchlistAuto('committed',false);
+ assert.equal(app.UI.watchlistAuto.committed,true);
+ assert.equal(app.UI.watchlistBulkSaving,false);
+ assert.match(app.renderWatchlist(),/Save failed/);
 });
 
 test('watchlist flags clear immediately on stage and class changes while ordinary refreshes preserve them',async()=>{

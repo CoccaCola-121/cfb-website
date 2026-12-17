@@ -120,6 +120,69 @@ test('cleanup removes only confirmed flags in the chosen group and preserves the
  assert.deepEqual(fresh.ids.sort(),ids.filter(id=>id!=='r2').sort());
 });
 
+test('auto-removal is opt-in per team, persists across classes and guards individual and bulk flags',async t=>{
+ const {call,update,db}=await fixture(t);
+ const team='Michigan State';
+ const board=await update(s=>{
+  for(let rank=2;rank<=5;rank++){
+   const p={...s.prospects.r1,id:'r'+rank,rank,name:'Recruit '+rank};
+   s.fullRoster.push(p);s.prospects[p.id]=p;
+  }
+  s.prospects.r1.commitTeam='Oregon';
+  const rescind={id:'withdrawn',team,text:'Scholarship',rescinded:true};
+  s.offersByProspect={r2:[rescind],r3:[{...rescind,team:'UCLA'}],r4:[rescind,{...rescind,id:'active',rescinded:false}]};
+ });
+ const initial=await call(get),cycleKey=initial.cycleKey;
+ assert.deepEqual(initial.autoRemove,{committed:false,rescinded:false});
+ const settings={action:'auto-remove',team,cycleKey,group:'committed',enabled:true};
+ const all={action:'add-many',cycleKey,ids:Object.keys(board.prospects)};
+ await call(post,all);await call(post,all,'other');
+ for(const patch of [{group:'both'},{enabled:'yes'}])assert.equal((await call(post,{...settings,...patch})).status,400);
+ assert.equal((await call(post,settings,'other')).status,409);
+ const committed=await call(post,settings);
+ assert.equal(committed.removed,1);
+ assert.deepEqual(committed.ids,['r2','r3','r4','r5']);
+ assert.deepEqual((await call(get)).autoRemove,{committed:true,rescinded:false});
+ assert.deepEqual((await call(post,{cycleKey,prospectId:'r1',flagged:true})).ids,committed.ids);
+ const both=await call(post,{...settings,group:'rescinded'});
+ assert.deepEqual(both.autoRemove,{committed:true,rescinded:true});
+ assert.deepEqual(both.ids,['r3','r4','r5']);
+ assert.deepEqual((await call(post,all)).ids,both.ids);
+ const off=await call(post,{...settings,enabled:false});
+ assert.deepEqual(off.autoRemove,{committed:false,rescinded:true});
+ assert.deepEqual(off.ids,both.ids,'Disabling a rule never restores flags');
+ assert.deepEqual((await call(post,all)).ids,['r3','r4','r5','r1']);
+ const other=await call(get,undefined,'other');
+ assert.deepEqual(other.ids,all.ids);assert.deepEqual(other.autoRemove,initial.autoRemove);
+ assert.deepEqual(await readTransactionalState(db),board);
+ await update(s=>{s.recruitingStage='transfer';});
+ assert.equal((await call(post,{...settings,group:'rescinded',enabled:false})).status,409);
+ const fresh=await call(get);
+ assert.deepEqual(fresh.autoRemove,off.autoRemove);
+ assert.deepEqual(fresh.ids,[]);
+});
+
+test('board changes during an absence permanently remove matching flags on the next sync',async t=>{
+ const {call,update}=await fixture(t);
+ const {cycleKey}=await call(get);
+ const team='Michigan State',settings={action:'auto-remove',team,cycleKey,enabled:true};
+ await call(post,{...settings,group:'committed'});
+ await call(post,{...settings,group:'rescinded'});
+ const add=()=>call(post,{cycleKey,prospectId:'r1',flagged:true});
+ const before=await add();
+ assert.equal((await call(get)).version,before.version,'Read-only sync should not bump the version');
+ await update(s=>{s.prospects.r1.commitTeam='USC';});
+ const after=await call(get);
+ assert.deepEqual(after.ids,[]);assert.equal(after.version,before.version+1);
+ await update(s=>{s.prospects.r1.commitTeam='';});
+ assert.deepEqual((await call(get)).ids,[]);
+ await add();
+ await update(s=>{s.offersByProspect.r1=[{id:'offer',team,text:'Scholarship',rescinded:true}];});
+ assert.deepEqual((await call(get)).ids,[]);
+ await update(s=>{s.offersByProspect.r1[0].rescinded=false;});
+ assert.deepEqual((await call(get)).ids,[]);
+});
+
 test('recap checkpoints are private, scoped and advance only on a new login or explicit acknowledgment',async t=>{
  const {env,db,sql,call,update}=await fixture(t);
  const {cycleKey}=await call(get);
