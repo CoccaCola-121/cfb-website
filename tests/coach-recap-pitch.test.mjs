@@ -95,7 +95,7 @@ test('wins and league cards count new team assignments, including untimed import
 test('watchlist shows only flagged players, reconstructs upgrades without duplicating the original offer, and filters by cutoff',()=>{
   const state=board();
   assert.deepEqual(recap.collect(state,'Alpha',['e'],{at:200,commits:{}}).watch.map(r=>r.action),
-    ['Beta withdrew its offer','Beta upgraded to scholarship','Delta offered a scholarship']);
+    ['Beta rescinded its offer','Beta upgraded to scholarship','Delta offered a scholarship']);
   assert.deepEqual(recap.collect(state,'Alpha',['e'],null).watch.slice(-2).map(r=>r.action),
     ['Gamma offered a walk-on spot','Beta offered a walk-on spot']);
   assert.deepEqual(recap.collect(state,'Alpha',[],null).watch,[]);
@@ -142,7 +142,7 @@ test('activity search matches player and school names and abbreviations within t
   state.prospects.e.previousNames=['Old Name'];
   const brand=team=>team==='Beta'?{region:'Beta State',displayName:'Beta State Bears',abbrev:'BSU'}:null;
   const events=recap.collect(state,'Alpha',['b','e'],null).watch;
-  const search=(kind,query)=>recap.filterWatch(events,state,brand,kind,query);
+  const search=(kind,query)=>recap.filterWatch(events,state,brand,kind==='all'?[]:[kind],query);
   assert.equal(search('all','  '),events);
   assert.deepEqual(search('commit','beta').map(r=>r.id),['b']);
   assert.deepEqual(search('offer','BSU').map(r=>r.id),['e']);
@@ -151,6 +151,10 @@ test('activity search matches player and school names and abbreviations within t
   assert.deepEqual(search('all','old name bsu').map(r=>r.kind),['rescind','upgrade','offer']);
   assert.deepEqual(search('all','missing school'),[]);
   assert.deepEqual(search('commit','hercules'),[]);
+  const combined=recap.filterWatch(events,state,brand,['commit','upgrade','rescind'],'BSU');
+  assert.deepEqual(combined,events.filter(e=>e.team==='Beta' && e.kind!=='offer'));
+  assert.deepEqual(recap.filterWatch(events,state,brand,['offer','upgrade'],'Hercules BSU')
+    .map(e=>e.kind),['upgrade','offer']);
 });
 
 test('filtered watchlist results regroup only matching activity, with the same expansion keys during live search and full renders',()=>{
@@ -160,10 +164,14 @@ test('filtered watchlist results regroup only matching activity, with the same e
   }
   state.prospects.a.name='Miles Fox';state.prospects.b.name='Miles Hill';
   for(const watchOnly of [true,false]){
-    const prefs={expanded:'watch',watchKind:'rescind',watchQuery:'Miles',openGroups:new Set()};
+    const prefs={expanded:'watch',watchKinds:['rescind','upgrade'],watchQuery:'Miles',openGroups:new Set()};
     const render=resultsOnly=>recap.render({state,brand,escape,watchlist:['a','b','c'],team:'Alpha',watchReady:true,watchOnly,resultsOnly,recap:prefs});
     const results=render(true);
-    assert.match(results,/Withdrew 2 offers/);
+    const html=render(false);
+    for(const kind of ['all','offer','commit','upgrade','rescind']){
+      assert.ok(html.includes(`data-activity-kind="${kind}" aria-pressed="${prefs.watchKinds.includes(kind)}"`));
+    }
+    assert.match(results,/Rescinded 2 offers/);
     assert.match(results,/2 of 9 updates in 1 entry/);
     const key=results.match(/data-bundle="([^"]+)"/)[1].replaceAll('&quot;','"');
     prefs.openGroups.add(key);
@@ -171,14 +179,14 @@ test('filtered watchlist results regroup only matching activity, with the same e
     assert.match(opened,/Miles Fox/);assert.match(opened,/Miles Hill/);
     assert.doesNotMatch(opened,/data-open-prospect="c"/);
     prefs.watchQuery='Fox';
-    assert.match(render(true),/Beta withdrew its offer/);
+    assert.match(render(true),/Beta rescinded its offer/);
     assert.doesNotMatch(render(true),/data-bundle=/);
     prefs.watchQuery='Other';
     assert.match(render(true),/No matching activity/);
   }
 });
 
-test('conditional history includes personal withdrawals by rule and time, independent of flags and current rules',()=>{
+test('conditional history includes personal rescinds by rule and time, independent of flags and current rules',()=>{
   const state=board();
   state.conditionalRescinds=[{id:'known',team:'Alpha',name:'Receiver limit'},{id:'unused',team:'Alpha',lastTriggeredAt:502}];
   const base={team:'Alpha',text:'Scholarship',rescinded:true,conditionalRescindRuleId:'known'};
@@ -192,7 +200,7 @@ test('conditional history includes personal withdrawals by rule and time, indepe
   assert.equal(current.count,3);
   assert.deepEqual(current.rules.map(r=>r.name),['Previous rule','Receiver limit']);
   assert.deepEqual(current.rules[1].items.map(r=>r.id),['c','a']);
-  assert.equal(current.rules[0].items[0].action,'Walk-on withdrawn');
+  assert.equal(current.rules[0].items[0].action,'Walk-on rescinded');
   assert.equal(recap.conditionalActivity(state,'Alpha',null).count,4);
   assert.equal(recap.conditionalActivity(state,'Alpha',{at:500}).count,0);
 });

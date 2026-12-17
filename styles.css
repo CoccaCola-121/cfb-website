@@ -687,13 +687,28 @@ html { scrollbar-gutter: stable; }
 .rb-limits summary span { margin-left:8px; font-size:12px; color:var(--slate); }
 .rb-limits h3 { font-size:15px; margin:0; }
 .rb-limits p { margin:6px 0 14px; color:var(--slate); font-size:13px; }
-.rb-limits > p { margin:14px 0; padding-top:12px; border-top:1px solid var(--hairline); }
+.rb-limit-rules, .rb-limits-body { margin-top:14px; padding-top:14px; border-top:1px solid var(--hairline); }
+.rb-limit-rules:not(:has(.rb-rule-progress)) { display:none; }
+.rb-limit-rules p { margin:8px 0 0; }
+.rb-progress-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:10px; margin-top:10px; }
+#rb-limit-rule-draft:empty { display:none; }
+.rb-rule-progress { padding:12px 14px; border-radius:8px; background:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
+.rb-progress-heading, .rb-limit-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; }
+.rb-progress-heading span { color:var(--chalk); font-weight:600; }
+.rb-progress-track { margin-top:8px; height:4px; background:var(--hairline); border-radius:2px; overflow:hidden; }
+.rb-progress-track div { height:100%; background:var(--chalk); }
+.rb-rule-progress[data-reached=true] .rb-progress-track div { background:var(--gold); }
+.rb-rule-progress[data-reached=true] .rb-progress-heading span { color:var(--gold); }
+.rb-progress-types { margin-top:7px; font-size:12px; color:var(--slate); }
+.rb-limit-heading { margin-bottom:8px; }
+.rb-limit-heading .rb-btn { font-size:12px; padding:7px 10px; }
 .rb-limits-body { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(240px,1fr); gap:28px; }
 .rb-limits table { border-spacing:0; width:100%; font-size:13px; }
 .rb-limits th { text-align:left; }
 .rb-limits th[scope="col"]:not(:first-child) { text-align:center; }
 .rb-limits td, .rb-limits th { padding:4px 0; border-bottom:1px solid var(--hairline); }
 .rb-limits tbody tr:first-child { color:var(--chalk); background:var(--panel); }
+.rb-limits .rb-class-count { text-align:center; font-size:15px; font-weight:600; padding:10px 0; }
 .rb-limit-value { display:flex; align-items:center; justify-content:center; gap:6px; font-variant-numeric:tabular-nums; color:var(--slate); }
 .rb-limit-value[data-reached="true"] { color:var(--gold); }
 .rb-limits .rb-limit-value .rb-input { width:3.6em; min-width:0; padding:5px 2px; text-align:center; font-size:16px; }
@@ -1053,9 +1068,9 @@ html { scrollbar-gutter: stable; }
 .rb-recap-children .rb-recap-row { min-height:52px; padding-block:9px; }
 .rb-recap-note { padding:8px 16px; font-size:12px; color:var(--slate); border-bottom:1px solid var(--hairline); }
 .rb-activity-filters { display:grid; grid-template-columns:auto minmax(200px,1fr) auto; align-items:center; gap:16px; padding:14px 16px; border-bottom:1px solid var(--hairline); }
-.rb-activity-filters [role=group] { display:flex; padding:3px; background:var(--ink); border:1px solid var(--hairline); border-radius:8px; }
+.rb-activity-filters [role=group] { display:flex; gap:2px; padding:3px; background:var(--ink); border:1px solid var(--hairline); border-radius:8px; }
 .rb-activity-filters [data-activity-kind] { flex:auto; min-height:32px; padding:6px 12px; border-radius:5px; }
-.rb-activity-filters [aria-pressed=true] { color:var(--chalk); background:var(--hairline); }
+.rb-activity-filters [aria-pressed=true] { color:var(--chalk); background:var(--hairline); box-shadow:inset 0 -2px var(--gold); }
 .rb-activity-filters label { display:flex; gap:9px; align-items:center; border:1px solid var(--hairline); background:var(--ink); color:var(--slate); padding:0 12px; border-radius:8px; min-width:0; }
 .rb-activity-filters label:focus-within { border-color:var(--accent-hover); }
 .rb-activity-filters svg { flex:none; }

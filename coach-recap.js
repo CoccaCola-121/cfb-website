@@ -36,7 +36,7 @@
         const current=auto.offerKind(state,p,o),initial=upgrade?'walkon':current;
         event(o.createdAt,'offer',initial==='scholarship'?'offered a scholarship':'offered a walk-on spot',initial);
         if(upgrade)event(upgrade.editedAt,'upgrade','upgraded to scholarship');
-        if(o.rescinded)event(o.rescindedAt,'rescind','withdrew its offer',current);
+        if(o.rescinded)event(o.rescindedAt,'rescind','rescinded its offer',current);
       }
     }
     for(const rows of Object.values(result))rows.sort((a,b)=>b.at-a.at || state.prospects[a.id].rank-state.prospects[b.id].rank);
@@ -50,12 +50,12 @@
   }
   // Match individual events before grouping so a single player inside a bulk
   // action is searchable without pulling the rest of that action into the list.
-  function filterWatch(events,state,brand,kind='all',query=''){
+  function filterWatch(events,state,brand,kinds=[],query=''){
     const terms=searchKey(query).split(' ').filter(Boolean);
-    if(!terms.length && kind==='all')return events;
+    if(!terms.length && !kinds.length)return events;
     const players=new Map(),schools=new Map();
     return events.filter(event=>{
-      if(kind!=='all' && event.kind!==kind)return false;
+      if(kinds.length && !kinds.includes(event.kind))return false;
       if(!terms.length)return true;
       const {id,team}=event;
       if(!players.has(id)){
@@ -103,7 +103,7 @@
     return rows;
   }
 
-  // Actual withdrawals survive deleted rules, repeated triggers and watchlist cleanup.
+  // Actual rescinds survive deleted rules, repeated triggers and watchlist cleanup.
   function conditionalActivity(state,team,baseline){
     const own=auto.key(team),rules=new Map(),names=new Map();
     for(const rule of state.conditionalRescinds || []){
@@ -124,7 +124,7 @@
         if(!rules.has(key))rules.set(key,{key,name,items:[],at:0});
         const rule=rules.get(key);
         rule.at=Math.max(rule.at,at);
-        rule.items.push({id,team,at,action:typeLabel(auto.offerKind(state,p,o))+' withdrawn'});
+        rule.items.push({id,team,at,action:typeLabel(auto.offerKind(state,p,o))+' rescinded'});
         count++;
       }
     }
@@ -153,7 +153,7 @@
       if(!count)return status;
       const open=!!recap.rulesOpen;
       const details=open?activity.rules.map(rule=>bundle(['rule',rule.key],rule.name,
-        rule.items.length+' offer'+(rule.items.length===1?'':'s')+' withdrawn',rule.at,rule.items,'rules')).join(''):'';
+        rule.items.length+' offer'+(rule.items.length===1?'':'s')+' rescinded',rule.at,rule.items,'rules')).join(''):'';
       return `<section class="rb-recap rb-recap-rules">
         <button type="button" class="rb-recap-rule-toggle" data-recap="rules" aria-expanded="${open}">
           <span class="rb-recap-caret" aria-hidden="true"></span>
@@ -164,8 +164,8 @@
     const focus=groups.includes(recap.focus)?recap.focus:groups[0];
     const rows=collect(state,team,watchlist,cutoff);
     const events=rows.watch;
-    const kind=recap.watchKind || 'all',query=recap.watchQuery || '';
-    const filtering=kind!=='all' || !!query.trim();
+    const kinds=recap.watchKinds || [],query=recap.watchQuery || '';
+    const filtering=kinds.length>0 || !!query.trim();
     if(resultsOnly)return list('watch',true);
     rows.watch=groupWatch(events);
     const title=watchOnly?'Watchlist activity':'Recruiting recap';
@@ -193,7 +193,7 @@
       const ownStar=rank && p.rank>0 && p.rank<=25 && r.kind==='commit' && auto.key(r.team)===auto.key(team);
       const highlight=ownStar?(group==='wins'?'★ Five-star':'★ Your team'):'';
       const position=group==='wins' || group==='rules' || group==='school';
-      const detail=group==='school'?typeLabel(r.offerType)+(r.kind==='rescind'?' withdrawn':' offered'):r.action;
+      const detail=group==='school'?typeLabel(r.offerType)+(r.kind==='rescind'?' rescinded':' offered'):r.action;
       return `<a class="rb-recap-row${ownStar?' rb-recap-own-star':''}" data-open-prospect="${escape(r.id)}" href="/prospect/${encodeURIComponent(r.id)}">
         ${position?badge(null,p.position || '—'):schoolBadge(r.team)}
         <span class="rb-recap-player"><strong>${escape(p.name)}</strong>
@@ -217,15 +217,15 @@
       const p=state.prospects[id];
       const name=player?p.name:entry.team;
       const description=player?items.length+' updates · '+entry.action:
-        (kind==='rescind'?'Withdrew ':'Made ')+items.length+' offers';
+        (kind==='rescind'?'Rescinded ':'Made ')+items.length+' offers';
       const identity=[watchOnly?'watchlist':all?'list':'preview',entry.group,player?id:[entry.team,kind,at,entry.request]];
       return bundle(identity,name,description,at,items,player?'watch':'school',player?badge(null,p.position || '—'):schoolBadge(entry.team));
     }
     function activityList(){
       const types=Object.entries(watchTypes).map(([value,label])=>
-        `<button type="button" data-activity-kind="${value}" aria-pressed="${value===kind}">${label}</button>`).join('');
+        `<button type="button" data-activity-kind="${value}" aria-pressed="${value==='all'?!kinds.length:kinds.includes(value)}">${label}</button>`).join('');
       return `<div class="rb-activity-filters">
-        <div role="group" aria-label="Activity type">${types}</div>
+        <div role="group" aria-label="Activity types, select one or more">${types}</div>
         <label><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>
           <input type="search" id="rb-activity-search" aria-label="Search activity by player or school" placeholder="Search player or school" autocomplete="off" value="${escape(query)}">
         </label>
@@ -234,7 +234,7 @@
     }
     function list(group,all){
       const fullWatch=group==='watch' && all;
-      const matches=fullWatch?filterWatch(events,state,brand,kind,query):null;
+      const matches=fullWatch?filterWatch(events,state,brand,kinds,query):null;
       const data=fullWatch && (resultsOnly || filtering)?groupWatch(matches):rows[group];
       const size=all?15:group==='wins'?2:3;
       const last=Math.max(0,Math.ceil(data.length/size)-1);

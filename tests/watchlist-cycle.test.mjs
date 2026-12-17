@@ -88,11 +88,11 @@ test('cleanup removes only confirmed flags in the chosen group and preserves the
   s.prospects.r1.commitTeam=team;
   s.prospects.r2.commitTeam='Boise State';
   s.prospects.r8.commitTeam='Michigan';
-  const withdrawn={id:'a',team:'MICHIGAN STATE',rescinded:true,text:'Scholarship'};
+  const rescindedOffer={id:'a',team:'MICHIGAN STATE',rescinded:true,text:'Scholarship'};
   s.offersByProspect={
-   r2:[withdrawn],r3:[withdrawn,{id:'b',team:'UCLA',text:'Scholarship'}],
-   r4:[{...withdrawn,team:'UCLA'}],r5:[{...withdrawn,rescinded:false}],
-   r6:[withdrawn,{id:'b',team,text:'Scholarship'}]
+   r2:[rescindedOffer],r3:[rescindedOffer,{id:'b',team:'UCLA',text:'Scholarship'}],
+   r4:[{...rescindedOffer,team:'UCLA'}],r5:[{...rescindedOffer,rescinded:false}],
+   r6:[rescindedOffer,{id:'b',team,text:'Scholarship'}]
   };
  });
  const {cycleKey}=await call(get);
@@ -129,7 +129,7 @@ test('auto-removal is opt-in per team, persists across classes and guards indivi
    s.fullRoster.push(p);s.prospects[p.id]=p;
   }
   s.prospects.r1.commitTeam='Oregon';
-  const rescind={id:'withdrawn',team,text:'Scholarship',rescinded:true};
+  const rescind={id:'rescinded',team,text:'Scholarship',rescinded:true};
   s.offersByProspect={r2:[rescind],r3:[{...rescind,team:'UCLA'}],r4:[rescind,{...rescind,id:'active',rescinded:false}]};
  });
  const initial=await call(get),cycleKey=initial.cycleKey;

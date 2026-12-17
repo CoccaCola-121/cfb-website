@@ -172,6 +172,43 @@ test('View all opens and closes inline without moving the board, while paginatio
   assert.equal(listScrolls,1);
 });
 
+test('activity types toggle independently, All retains the search and Reset clears both',()=>{
+  const {app,context,elements}=harness();
+  app.setReady();
+  app.UI.view='watchlist';
+  app.syncWatchlistScope();
+  app.UI.watchlistIds=['r1','r2','r3'];
+  app.UI.watchlistLoaded=true;
+  const recap=app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,page:4};
+  app.DB.offersByProspect={r2:[{team:'Boise State',text:'Scholarship',createdAt:10,rescinded:true,rescindedAt:20}]};
+  const input=elements['rb-activity-search']={value:'',focus(){}};
+  const results=elements['rb-activity-results']={querySelectorAll:()=>[]};
+  const reset=element(),doc=context.document,queryAll=doc.querySelectorAll;
+  const buttons=Object.fromEntries(['all','commit','offer','upgrade','rescind'].map(activityKind=>
+    [activityKind,{...element(),dataset:{activityKind}}]));
+  doc.querySelectorAll=selector=>selector==='[data-activity-kind]'?Object.values(buttons):queryAll(selector);
+  doc.querySelector=selector=>selector==='[data-activity-reset]'?reset:null;
+  app.bindEvents();
+  buttons.commit.onclick();buttons.rescind.onclick();
+  input.value='boise';input.oninput();
+  assert.equal(recap.page,0);
+  assert.match(results.innerHTML,/Committed to Boise State/);
+  assert.match(results.innerHTML,/Boise State rescinded its offer/);
+  assert.doesNotMatch(results.innerHTML,/offered a scholarship/);
+  buttons.commit.onclick();
+  assert.doesNotMatch(results.innerHTML,/Committed to Boise State/);
+  assert.equal(buttons.rescind.getAttribute('aria-pressed'),'true');
+  buttons.rescind.onclick();
+  assert.equal(buttons.all.getAttribute('aria-pressed'),'true');
+  buttons.offer.onclick();buttons.all.onclick();
+  assert.equal(input.value,'boise');
+  assert.equal(buttons.offer.getAttribute('aria-pressed'),'false');
+  buttons.upgrade.onclick();reset.onclick();
+  assert.equal(input.value,'');
+  assert.equal(buttons.all.getAttribute('aria-pressed'),'true');
+  assert.equal(reset.disabled,true);
+});
+
 test('pitch check updates the warning without rewriting a draft or disabling posting',()=>{
   const {app,elements}=harness();
   app.UI.submitTargetId='r2';
@@ -2521,6 +2558,62 @@ test('Rescind Center shows current counts and saved caps independently of the of
  const transfer=app.renderConditionalRescinds();
  assert.match(transfer,/data-limit="QB-total"/);
  assert.doesNotMatch(transfer,/data-limit="[^"]+-walkon"/);
+});
+
+test('caps show rule-specific commitments, walk-ons and selected players without making a class cap',()=>{
+ const {app}=harness(),team='Michigan State',db=app.DB;
+ Object.assign(db.prospects.r1,{commitTeam:team,commitType:'walkon'});
+ Object.assign(db.prospects.r2,{commitTeam:team,commitType:'scholarship'});
+ db.offersByProspect={r1:[{team,text:'Walk-On'}],r2:[{team,text:'Scholarship'}],r3:[{team,text:'Scholarship'}]};
+ db.recruitingLimits={'michigan state':{version:1,values:{'RB-walkon':0}}};
+ db.conditionalRescinds=[
+   {id:'players',team,enabled:true,triggerIds:['r1','r3'],count:9,positions:['WR'],scholarship:'scholarship',excludeIds:['r1']},
+   {id:'filters',team,enabled:true,positions:['QB'],scholarship:'walkon',count:1},
+   {id:'other',team:'Boise State',enabled:true,count:6},
+   {id:'disabled',team,enabled:false,count:8}
+ ];
+ const panel=()=>app.renderConditionalRescinds().split('class="rb-card rb-limits"')[1].split('</details>')[0];
+ const html=panel();
+ assert.equal((html.match(/class="rb-rule-progress"/g) || []).length,2);
+ assert.match(html,/2 selected.*1 \/ 9 commits.*0 of 1 scholarship · 1 of 1 walk-on/);
+ assert.match(html,/data-reached="true".*QB · walk-on.*1 \/ 1 commit/);
+ assert.match(html,/id="rb-set-class-caps"/);
+ assert.match(html,/All<\/th><td class="rb-class-count">2<\/td>/);
+ assert.doesNotMatch(html,/data-limit="all-/);
+ assert.match(html,/data-limit="RB-walkon"[^>]*value="0"/);
+ assert.deepEqual(db.recruitingLimits['michigan state'].values,{'RB-walkon':0});
+ db.recruitingLimits['michigan state'].values['all-walkon']=0;
+ assert.match(panel(),/data-limit="all-walkon" data-used="1"[^>]*value="0"/);
+ assert.match(panel(),/data-limit="all-total" data-used="2"[^>]*value=""/);
+ db.recruitingStage='transfer';
+ assert.doesNotMatch(panel(),/rb-progress-types|data-limit="[^"]+-walkon"/);
+});
+
+test('a rule draft follows the visible trigger selection and offer types without counting a previous rescind',()=>{
+ const {app,context,elements}=harness(),team='Michigan State';
+ Object.assign(app.DB.prospects.r1,{commitTeam:team,commitType:'walkon'});
+ app.DB.offersByProspect={r1:[{team,text:'Walk-On'}],r2:[{team,text:'Walk-On',rescinded:true},{team,text:'Scholarship'}]};
+ const html=app.renderConditionalRescinds();
+ assert.match(html,/Jordan Able · QB · Walk-on · Already committed to you/);
+ assert.match(html,/Morgan Baker · WR · Scholarship/);
+ const search={dataset:{ruleSearch:'trigger'},value:'walkon'};
+ const select={dataset:{ruleSelect:'trigger',checked:'true'}};
+ const rows=['Jordan Able · QB · Walk-on','Morgan Baker · WR · Scholarship'].map(textContent=>({style:{},textContent}));
+ const options=rows.map((parentElement,i)=>({value:'r'+(i+1),parentElement,checked:false}));
+ elements['rb-cond-count']={value:'2'};
+ elements['rb-rule-preview']={};
+ const progress=elements['rb-limit-rule-draft']={};
+ const doc=context.document,queryAll=doc.querySelectorAll;
+ doc.querySelectorAll=selector=>({
+   '[data-rule-search]':[search],'[data-rule-select]':[select],'[data-rule-player-row="trigger"]':rows,
+   '[data-conditional-players="trigger"]':options,'[data-conditional-players="trigger"]:checked':options.filter(el=>el.checked)
+ }[selector] || queryAll(selector));
+ app.bindEvents();
+ search.oninput();select.onclick();
+ assert.deepEqual(options.map(el=>el.checked),[true,false]);
+ assert.match(progress.innerHTML,/Draft · 1 selected.*1 \/ 2 commits.*1 of 1 walk-on/);
+ search.value='';search.oninput();select.onclick();
+ assert.match(progress.innerHTML,/Draft · 2 selected.*0 of 1 scholarship · 1 of 1 walk-on/);
 });
 
 test('conditional rule summary refreshes restored trigger, target and exception selections',()=>{

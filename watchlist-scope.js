@@ -10,13 +10,13 @@
   function identity(state){return JSON.stringify([state.recruitingStage || 'hs',classRoster(state).map(p=>[p.rank,sourceName(p),p.position,p.metadataSeason || p.season || ''])]);}
   function teamRescinded(state,id,own,teamKey){
     if(!own)return false;
-    let withdrawn=false;
+    let rescinded=false;
     for(const offer of state.offersByProspect?.[id] || []){
       if(teamKey(offer?.team)!==own)continue;
       if(!offer.rescinded)return false;
-      withdrawn=true;
+      rescinded=true;
     }
-    return withdrawn;
+    return rescinded;
   }
   function shouldRemove(state,id,own,teamKey,settings){
     return !!((settings?.committed && state.prospects?.[id]?.commitTeam) ||
