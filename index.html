@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=recap-groups" onerror="this.onerror=null;this.href='/styles.css?v=recap-groups-retry'">
+<link rel="stylesheet" href="/styles.css?v=activity-search" onerror="this.onerror=null;this.href='/styles.css?v=activity-search-retry'">
 <style>
 /* Match quick scholarship and walk-on button typography exactly. */
 .rb-quick-offer-btn { font-family:Inter,sans-serif; font-size:14px; font-weight:600; line-height:normal; }
@@ -122,7 +122,7 @@
 <script src="/visit-rules.js" onerror="this.onerror=null;this.src='/visit-rules.js?retry=1'"></script>
 <script src="/hs-pitch-library.js" onerror="this.onerror=null;this.src='/hs-pitch-library.js?retry=1'"></script>
 <script src="/archive-season.js" onerror="this.onerror=null;this.src='/archive-season.js?retry=1'"></script>
-<script src="/coach-recap.js?v=groups" onerror="this.onerror=null;this.src='/coach-recap.js?v=groups&retry=1'"></script>
+<script src="/coach-recap.js?v=activity-search" onerror="this.onerror=null;this.src='/coach-recap.js?v=activity-search&retry=1'"></script>
 <script src="/pitch-checker.js" onerror="this.onerror=null;this.src='/pitch-checker.js?retry=1'"></script>
 <script>
 (function(){
@@ -3576,6 +3576,8 @@ function updatePageMarkup(root,html,focusedBoardSearch){
 }
 
 function render(){
+  const activitySearch=!UI.restorePageScroll && document.activeElement?.id==='rb-activity-search'?document.activeElement:null;
+  const activitySelection=activitySearch && [activitySearch.selectionStart,activitySearch.selectionEnd];
   const boardSearch=document.getElementById('rb-board-search');
   const focusedBoardSearch=UI.view==='feed' && !UI.restorePageScroll && boardSearch && document.activeElement===boardSearch ? boardSearch : null;
   if(focusedBoardSearch)UI.boardSearch=focusedBoardSearch.value;
@@ -3606,12 +3608,12 @@ function render(){
   if(UI.leagueSyncError)html+='<div class="rb-card" role="alert" style="padding:14px;margin-bottom:14px;">'+escapeHtml(UI.leagueSyncError)+' <button class="rb-btn" id="rb-retry-league">Refresh board</button></div>';
   if (UI.lastSummary) html += renderSummaryBanner();
   if (DB.unmatched.length) html += renderUnmatchedReview();
-  if (UI.view === 'feed') html += renderCoachRecap(false) + renderFeed();
+  if (UI.view === 'feed') html += renderCoachRecap() + renderFeed();
   else if (UI.view === 'setup') html += canViewSettings() ? renderClassSetup() : renderAccessDenied();
   else if (UI.view === 'modlog') html += canViewSettings() ? renderModLog() : renderAccessDenied();
   else if (UI.view === 'thread') html += renderThread();
   else if (UI.view === 'prospect') html += renderProspectDetail();
-  else if (UI.view === 'watchlist') html += renderCoachRecap(true) + renderWatchlist();
+  else if (UI.view === 'watchlist') html += renderCoachRecap() + renderWatchlist();
   else if (UI.view === 'myoffers') html += renderMyOffers();
   else if (UI.view === 'mycommits') html += renderMyCommits();
   else if (UI.view === 'teams') html += renderTeamsPage();
@@ -3648,6 +3650,11 @@ function render(){
   if (nextNav) nextNav.scrollLeft = navScrollLeft;
   if((UI.showSubmitModal || UI.pendingSingleRescind) && !submitModalLock)window.scrollTo(pagePosition);
   bindEvents();
+  if(activitySelection){
+    const field=document.getElementById('rb-activity-search');
+    field?.focus({preventScroll:true});
+    field?.setSelectionRange(...activitySelection);
+  }
   if(!submitModalLock && (UI.restorePageScroll || UI.pendingSingleRescind || ['feed','thread','prospect','watchlist','myoffers','mycommits','teamoffers','teamcommits','teams'].includes(UI.view))) {
     window.scrollTo(UI.restorePageScroll ? (UI.pageScrollPositions[pageScrollKey()] || {left:0,top:0,behavior:'instant'}) : pagePosition);
     updateBackTopControl();
@@ -4855,7 +4862,7 @@ function renderMyOffers(){
   const autoPreview=currentOfferAutoPreview();
   const filterKey = positionFilterKey('offers', SESSION.team);
   let html = '<div class="rb-cpr-board-heading rb-my-offers-heading"><div><div class="rb-h" style="font-size:20px;margin-bottom:4px;">My Offers</div><div class="rb-my-offers-subtitle">'+rows.length+' offer'+(rows.length===1?'':'s')+' from '+escapeHtml(SESSION.team)+'.</div></div><div class="rb-card rb-cpr-submit-wrap"><button type="button" class="rb-btn rb-jump-rescind" id="rb-jump-rescind">Jump to Rescind Center</button></div></div>';
-  html+=renderCoachRecap(false,true);
+  html+=renderCoachRecap({offersOnly:true});
   html += '<div class="rb-segmented" role="group" aria-label="My offer status" style="margin-bottom:16px;">'+[['inactive','Inactive','Rescinded offers or committed players'],['all','All','All your offers'],['active','Active','Uncommitted players with a non-rescinded offer']].map(([value,label,hint])=>'<button type="button" data-my-offers-filter="'+value+'" aria-pressed="'+(offerFilter===value)+'" title="'+hint+'">'+label+'</button>').join('')+'</div>';
   html += renderScholarshipTemplateEditor();
   html += renderHSPitchEditor();
@@ -5289,15 +5296,40 @@ async function loadCoachRecap(action){
     if(recap===UI.coachRecap && recap.scope===recapScope() && ['feed','watchlist','myoffers'].includes(UI.view))renderAfterWatchlist();
   }
 }
-function renderCoachRecap(watchOnly,offersOnly=false){
+function renderCoachRecap({offersOnly=false,resultsOnly=false}={}){
+  const watchOnly=UI.view==='watchlist';
   const recap=UI.coachRecap;
   if(!SESSION?.team || !recap || recap.scope!==recapScope())return '';
   if(!recap.version)return recap.error?'<div class="rb-recap-error" role="alert">'+escapeHtml(recap.error)+' <button class="rb-btn" data-recap="retry">Retry</button></div>':'';
   return NZCFLCoachRecap.render({state:DB,team:SESSION.team,watchlist:UI.watchlistIds,watchReady:UI.watchlistLoaded,watchError:UI.watchlistError,
-    recap:{...recap,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,offersOnly,escape:escapeHtml,brand:getTeamBranding});
+    recap:{...recap,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,offersOnly,resultsOnly,escape:escapeHtml,brand:getTeamBranding});
 }
-function bindCoachRecap(){
-  document.querySelectorAll('[data-recap]').forEach(button=>button.onclick=async()=>{
+function bindActivityFilters(){
+  const search=document.getElementById('rb-activity-search');
+  if(!search)return;
+  const results=document.getElementById('rb-activity-results');
+  const buttons=document.querySelectorAll('[data-activity-kind]');
+  const reset=document.querySelector('[data-activity-reset]');
+  function update(kind){
+    const recap=UI.coachRecap;
+    if(!recap || recap.scope!==recapScope())return;
+    recap.watchKind=kind || 'all';
+    recap.watchQuery=search.value;
+    recap.page=0;
+    buttons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.activityKind===recap.watchKind)));
+    reset.disabled=recap.watchKind==='all' && !search.value.trim();
+    // Only replace the result rows. Keep the mobile keyboard and the separate
+    // watchlist player search intact, even on a board with thousands of flags.
+    results.innerHTML=renderCoachRecap({resultsOnly:true});
+    bindCoachRecap(results);
+    bindProspectLinks(results);
+  }
+  search.oninput=()=>update(UI.coachRecap?.watchKind);
+  buttons.forEach(button=>button.onclick=()=>update(button.dataset.activityKind));
+  reset.onclick=()=>{search.value='';update('all');search.focus({preventScroll:true});};
+}
+function bindCoachRecap(root=document){
+  root.querySelectorAll('[data-recap]').forEach(button=>button.onclick=async()=>{
     const recap=UI.coachRecap;
     if(!recap || recap.scope!==recapScope() || recap.busy)return;
     const [action,group]=button.dataset.recap.split('-');
@@ -6696,6 +6728,19 @@ async function removeKennyTestOffer(){
   }catch(error){UI.lastSummary={errorText:error.message};}
   finally{UI.submitting=false;render();}
 }
+function bindProspectLinks(root){
+  root.querySelectorAll('[data-open-prospect]').forEach(function(el){
+    el.onclick = function(e){
+      if(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey){if(el.tagName!=='A' && !e.target.closest('a'))window.open('/prospect/'+encodeURIComponent(el.getAttribute('data-open-prospect')),'_blank','noopener');return;}
+      // Keep native details expansion and text selection working inside offer cards.
+      if (e.target && e.target.closest && e.target.closest('.rb-branded-offer, [data-watchlist-flag]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      UI.prospectReturnView = UI.view === 'watchlist' || UI.view === 'myoffers' || UI.view === 'mycommits' || UI.view === 'teamcommits' || UI.view === 'teamoffers' || UI.view === 'thread' ? UI.view : 'feed';
+      navigateTo('prospect', { prospectId: el.getAttribute('data-open-prospect') });
+    };
+  });
+}
 function bindEvents(){
   syncSubmitModalLock();
   const retryLeague=document.getElementById('rb-retry-league');if(retryLeague)retryLeague.onclick=()=>syncLeagueState(true,{force:true});
@@ -6723,6 +6768,7 @@ function bindEvents(){
   const archiveButton=document.getElementById('rb-archive-cycle');if(archiveButton)archiveButton.onclick=function(){return archiveCurrentCycle();};
   restoreRescindDraft();
   bindCoachRecap();
+  bindActivityFilters();
   bindScholarshipTemplates();
   bindHSPitches();
   const bulkOffer=document.getElementById('rb-offer-all-shown');if(bulkOffer)bulkOffer.onclick=requestBulkOffers;
@@ -6964,17 +7010,7 @@ function bindEvents(){
     const name=card.querySelector('.rb-list-identity > span[title]');
     if(name){const link=document.createElement('a');link.href='/prospect/'+encodeURIComponent(card.getAttribute('data-open-prospect'));link.style.cssText=name.style.cssText+';text-decoration:none';link.innerHTML=name.innerHTML;name.replaceWith(link);}
   });
-  document.querySelectorAll('[data-open-prospect]').forEach(function(el){
-    el.onclick = function(e){
-      if(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey){if(el.tagName!=='A' && !e.target.closest('a'))window.open('/prospect/'+encodeURIComponent(el.getAttribute('data-open-prospect')),'_blank','noopener');return;}
-      // Keep native details expansion and text selection working inside offer cards.
-      if (e.target && e.target.closest && e.target.closest('.rb-branded-offer, [data-watchlist-flag]')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      UI.prospectReturnView = UI.view === 'watchlist' || UI.view === 'myoffers' || UI.view === 'mycommits' || UI.view === 'teamcommits' || UI.view === 'teamoffers' || UI.view === 'thread' ? UI.view : 'feed';
-      navigateTo('prospect', { prospectId: el.getAttribute('data-open-prospect') });
-    };
-  });
+  bindProspectLinks(document);
   document.querySelectorAll('[data-close-modal]').forEach(function(el){
     let startedOnBackdrop = false;
     el.onpointerdown = function(e){ startedOnBackdrop = e.target === el; };

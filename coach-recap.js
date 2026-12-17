@@ -43,6 +43,33 @@
     return result;
   }
 
+  const watchTypes={all:'All',commit:'Commits',offer:'Offers',upgrade:'Upgrades',rescind:'Rescinds'};
+  function searchKey(value){
+    return String(value || '').normalize('NFKD').toLowerCase().replace(/[\p{M}'’\.]/gu,'')
+      .replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  }
+  // Match individual events before grouping so a single player inside a bulk
+  // action is searchable without pulling the rest of that action into the list.
+  function filterWatch(events,state,brand,kind='all',query=''){
+    const terms=searchKey(query).split(' ').filter(Boolean);
+    if(!terms.length && kind==='all')return events;
+    const players=new Map(),schools=new Map();
+    return events.filter(event=>{
+      if(kind!=='all' && event.kind!==kind)return false;
+      if(!terms.length)return true;
+      const {id,team}=event;
+      if(!players.has(id)){
+        const p=state.prospects[id];
+        players.set(id,searchKey([p.name,p.originalName,...(p.previousNames || [])].join(' ')));
+      }
+      if(!schools.has(team)){
+        const school=brand(team);
+        schools.set(team,searchKey([team,school?.region,school?.displayName,school?.nickname,school?.abbrev].join(' ')));
+      }
+      return terms.every(term=>players.get(id).includes(term) || schools.get(team).includes(term));
+    });
+  }
+
   // The input is newest first and already limited to the coach's flags and time window.
   // Form school batches first, then collect remaining activity per recruit. Keep
   // decisions on their own and show each original event in exactly one place.
@@ -112,14 +139,14 @@
   const date=at=>formatter.format(at);
   const time=at=>at?'<time datetime="'+new Date(at).toISOString()+'">'+date(at)+'</time>':'';
   const flag='<svg aria-hidden="true" width="14" height="17" viewBox="0 0 16 18" fill="none"><path d="M2 17V2m0 1c5-4 7 3 12-1v8c-5 4-7-3-12 1" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
-  function render({state,team,watchlist,watchReady,watchError,recap,watchOnly,offersOnly,escape,brand}){
+  function render({state,team,watchlist,watchReady,watchError,recap,watchOnly,offersOnly,resultsOnly,escape,brand}){
     const {baseline,full,collapsed,busy,error}=recap;
     const cutoff=full?null:baseline;
     const period=full || !baseline?'Class to date':baseline.seen?'Since '+date(baseline.at):
       `<time datetime="${new Date(baseline.at).toISOString()}" title="${date(baseline.at)}">Since last sign-in</time>`;
     const button=(action,label,extra='')=>`<button type="button" data-recap="${action}" ${extra}>${label}</button>`;
     const status=error?`<div role="alert" class="rb-recap-error">${escape(error)} ${button('retry','Retry')}</div>`:'';
-    const activity=watchOnly?null:conditionalActivity(state,team,cutoff);
+    const activity=watchOnly || resultsOnly?null:conditionalActivity(state,team,cutoff);
     const count=activity?.count || 0;
     const rescinds=count+' conditional rescind'+(count===1?'':'s');
     if(offersOnly){
@@ -136,8 +163,11 @@
     const groups=watchOnly?['watch']:state.recruitingStage==='hs'?['wins','watch','stars']:['wins','watch'];
     const focus=groups.includes(recap.focus)?recap.focus:groups[0];
     const rows=collect(state,team,watchlist,cutoff);
-    const eventCount=rows.watch.length;
-    rows.watch=groupWatch(rows.watch);
+    const events=rows.watch;
+    const kind=recap.watchKind || 'all',query=recap.watchQuery || '';
+    const filtering=kind!=='all' || !!query.trim();
+    if(resultsOnly)return list('watch',true);
+    rows.watch=groupWatch(events);
     const title=watchOnly?'Watchlist activity':'Recruiting recap';
     const total=groups.reduce((n,k)=>n+rows[k].length,count);
     const review=count?button('review',rescinds+' <span aria-hidden="true">→</span>','class="rb-recap-review" title="Review in My Offers"'):'';
@@ -191,19 +221,34 @@
       const identity=[watchOnly?'watchlist':all?'list':'preview',entry.group,player?id:[entry.team,kind,at,entry.request]];
       return bundle(identity,name,description,at,items,player?'watch':'school',player?badge(null,p.position || '—'):schoolBadge(entry.team));
     }
+    function activityList(){
+      const types=Object.entries(watchTypes).map(([value,label])=>
+        `<button type="button" data-activity-kind="${value}" aria-pressed="${value===kind}">${label}</button>`).join('');
+      return `<div class="rb-activity-filters">
+        <div role="group" aria-label="Activity type">${types}</div>
+        <label><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>
+          <input type="search" id="rb-activity-search" aria-label="Search activity by player or school" placeholder="Search player or school" autocomplete="off" value="${escape(query)}">
+        </label>
+        <button type="button" data-activity-reset ${filtering?'':'disabled'}>Reset</button>
+      </div><div id="rb-activity-results">${list('watch',true)}</div>`;
+    }
     function list(group,all){
-      const data=rows[group], size=all?15:group==='wins'?2:3;
+      const fullWatch=group==='watch' && all;
+      const matches=fullWatch?filterWatch(events,state,brand,kind,query):null;
+      const data=fullWatch && (resultsOnly || filtering)?groupWatch(matches):rows[group];
+      const size=all?15:group==='wins'?2:3;
       const last=Math.max(0,Math.ceil(data.length/size)-1);
       const page=all?Math.min(last,recap.page || 0):0;
       const start=page*size;
       if(group==='watch' && !watchReady)return '<p class="rb-recap-empty">'+(watchError?'Watchlist unavailable. '+button('reload','Retry'):'Waiting for your watchlist.')+'</p>';
+      if(fullWatch && !data.length && filtering)return '<p class="rb-recap-empty" role="status">No matching activity. Try another player, school or activity type.</p>';
       if(!data.length)return `<p class="rb-recap-empty">${group==='watch' && !watchlist.length?'Flag recruits to follow their offers and decisions.':empty[group]}</p>`;
       const controls=all && last?`<div class="rb-recap-pages">${button('prev','Previous',page?'':'disabled')}<span>${page+1} / ${last+1}</span>${button('next','Next',page<last?'':'disabled')}</div>`:'';
-      const note=all && group==='watch' && data.length<eventCount?
-        `<div class="rb-recap-note">${eventCount} updates in ${data.length} ${data.length===1?'entry':'entries'}</div>`:'';
+      const note=fullWatch && (filtering || data.length<matches.length)?
+        `<div class="rb-recap-note" role="status">${matches.length}${filtering?' of '+events.length:''} ${events.length===1?'update':'updates'}${data.length<matches.length?' in '+data.length+(data.length===1?' entry':' entries'):''}</div>`:'';
       return note+data.slice(start,start+size).map(r=>r.items?watchBundle(r,all):row(r,group)).join('')+controls;
     }
-    if(watchOnly)return `<section class="rb-recap rb-recap-watch">${summary}${status}<div class="rb-recap-list">${list('watch',true)}</div></section>`;
+    if(watchOnly)return `<section class="rb-recap rb-recap-watch">${summary}${status}<div class="rb-recap-list">${activityList()}</div></section>`;
     const tabs=groups.map(k=>button('focus-'+k,short[k]+' · '+rows[k].length,'aria-pressed="'+(focus===k)+'"')).join('');
     function card(k){
       const n=rows[k].length;
@@ -211,15 +256,17 @@
       const header=k==='wins'?`<div class="rb-recap-hero" style="--school:${primary(brand(team))}"><span class="rb-recap-score">${n}</span>
         <div><h3>${titles[k]}</h3><span>${escape(team)}</span></div></div>`:
         `<div class="rb-recap-label">${label}<h3>${titles[k]}</h3><span>${n}</span></div>`;
-      const more=n>(k==='wins'?2:3)?button('expand-'+k,recap.expanded===k?'Close list':'View all '+n,'aria-expanded="'+(recap.expanded===k)+'"'):'';
+      const showMore=k==='watch'?n>0:n>(k==='wins'?2:3);
+      const action=k==='watch'?'View all '+n+' · Filter &amp; search':'View all '+n;
+      const more=showMore?button('expand-'+k,recap.expanded===k?'Close list':action,'aria-expanded="'+(recap.expanded===k)+'"'):'';
       return `<section class="rb-recap-card rb-recap-${k}" data-focused="${focus===k}">${header}${list(k,false)}${more}</section>`;
     }
     const expanded=groups.includes(recap.expanded)?recap.expanded:'';
     return `<section class="rb-recap" aria-label="Recruiting recap">
       ${summary}${status}<div class="rb-recap-tabs">${tabs}</div>
       <div class="rb-recap-grid">${groups.map(card).join('')}</div>
-      ${expanded?`<section class="rb-recap-list"><div class="rb-recap-label"><h3>${titles[expanded]}</h3>${button('close','Close list')}</div>${list(expanded,true)}</section>`:''}
+      ${expanded?`<section class="rb-recap-list"><div class="rb-recap-label"><h3>${titles[expanded]}</h3>${button('close','Close list')}</div>${expanded==='watch'?activityList():list(expanded,true)}</section>`:''}
     </section>`;
   }
-  root.NZCFLCoachRecap={collect,groupWatch,conditionalActivity,render};
+  root.NZCFLCoachRecap={collect,filterWatch,groupWatch,conditionalActivity,render};
 })(globalThis);

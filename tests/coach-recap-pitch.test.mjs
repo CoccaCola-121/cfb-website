@@ -136,6 +136,48 @@ test('watchlist groups only the visible part of a batch and handles large classe
   assert.equal(recap.groupWatch(many)[0].items.length,1153);
 });
 
+test('activity search matches player and school names and abbreviations within the selected event type',()=>{
+  const state=board();
+  state.prospects.e.name="Hércules O’Neil";
+  state.prospects.e.previousNames=['Old Name'];
+  const brand=team=>team==='Beta'?{region:'Beta State',displayName:'Beta State Bears',abbrev:'BSU'}:null;
+  const events=recap.collect(state,'Alpha',['b','e'],null).watch;
+  const search=(kind,query)=>recap.filterWatch(events,state,brand,kind,query);
+  assert.equal(search('all','  '),events);
+  assert.deepEqual(search('commit','beta').map(r=>r.id),['b']);
+  assert.deepEqual(search('offer','BSU').map(r=>r.id),['e']);
+  assert.deepEqual(search('upgrade','  hercules   O\'Neil ').map(r=>r.team),['Beta']);
+  assert.deepEqual(search('rescind','bears').map(r=>r.id),['e']);
+  assert.deepEqual(search('all','old name bsu').map(r=>r.kind),['rescind','upgrade','offer']);
+  assert.deepEqual(search('all','missing school'),[]);
+  assert.deepEqual(search('commit','hercules'),[]);
+});
+
+test('filtered watchlist results regroup only matching activity, with the same expansion keys during live search and full renders',()=>{
+  const state=board(),brand=()=>null,escape=text=>String(text).replaceAll('"','&quot;');
+  for(const id of ['a','b','c']){
+    state.offersByProspect[id]=[{team:'Beta',createdAt:1,text:'Scholarship',rescinded:true,rescindedAt:100,rescindReason:'Mass rescind'}];
+  }
+  state.prospects.a.name='Miles Fox';state.prospects.b.name='Miles Hill';
+  for(const watchOnly of [true,false]){
+    const prefs={expanded:'watch',watchKind:'rescind',watchQuery:'Miles',openGroups:new Set()};
+    const render=resultsOnly=>recap.render({state,brand,escape,watchlist:['a','b','c'],team:'Alpha',watchReady:true,watchOnly,resultsOnly,recap:prefs});
+    const results=render(true);
+    assert.match(results,/Withdrew 2 offers/);
+    assert.match(results,/2 of 9 updates in 1 entry/);
+    const key=results.match(/data-bundle="([^"]+)"/)[1].replaceAll('&quot;','"');
+    prefs.openGroups.add(key);
+    const opened=render(false).split('id="rb-activity-results">')[1];
+    assert.match(opened,/Miles Fox/);assert.match(opened,/Miles Hill/);
+    assert.doesNotMatch(opened,/data-open-prospect="c"/);
+    prefs.watchQuery='Fox';
+    assert.match(render(true),/Beta withdrew its offer/);
+    assert.doesNotMatch(render(true),/data-bundle=/);
+    prefs.watchQuery='Other';
+    assert.match(render(true),/No matching activity/);
+  }
+});
+
 test('conditional history includes personal withdrawals by rule and time, independent of flags and current rules',()=>{
   const state=board();
   state.conditionalRescinds=[{id:'known',team:'Alpha',name:'Receiver limit'},{id:'unused',team:'Alpha',lastTriggeredAt:502}];
