@@ -991,3 +991,83 @@ html { scrollbar-gutter: stable; }
   .rb-campus-weeks { grid-template-columns:minmax(0,1fr); }
   .rb-visit-week { padding:6px 0; }
 }
+
+/* Recruiting recap and pitch checker */
+.rb-recap { margin-bottom:32px; }
+.rb-recap button { color:var(--slate); cursor:pointer; background:transparent; border:0; padding:6px 0; font-size:12px; font-weight:600; }
+.rb-recap button:disabled { opacity:.45; cursor:default; }
+.rb-recap button:hover:not(:disabled) { color:var(--chalk); }
+.rb-recap-head, .rb-recap-controls, .rb-recap-pages, .rb-recap-label { display:flex; gap:14px; align-items:center; }
+.rb-recap-head { margin:0 0 12px; flex-wrap:wrap; row-gap:4px; }
+.rb-recap .rb-recap-title { display:flex; gap:10px; align-items:center; color:var(--chalk); font:500 21px/1.25 'Oswald',sans-serif; text-transform:uppercase; letter-spacing:.015em; }
+.rb-recap-caret { height:8px; width:8px; margin:0 3px 4px; border-right:2px solid var(--accent-hover); border-bottom:2px solid var(--accent-hover); transform:rotate(45deg); }
+.rb-recap-title[aria-expanded=false] .rb-recap-caret { transform:rotate(-45deg); margin-bottom:0; }
+.rb-recap-period, .rb-recap-pages { color:var(--slate); font-size:12px; }
+.rb-recap-controls { margin-left:auto; }
+.rb-recap-controls button { border-bottom:1px solid var(--hairline); }
+.rb-recap-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:14px; }
+.rb-recap-card, .rb-recap-list { border:1px solid var(--hairline); background:var(--panel); border-radius:10px; overflow:hidden; min-width:0; }
+.rb-recap-card { display:flex; flex-direction:column; }
+.rb-recap-hero { display:flex; align-items:center; gap:16px; padding:16px 20px; min-height:104px; position:relative; isolation:isolate; overflow:hidden; background:linear-gradient(105deg,#141518 4%,#141518b0 55%,#14151824),var(--school); }
+.rb-recap-hero::before { content:''; position:absolute; z-index:-1; inset:-15px -48px -15px 38%; transform:skewX(-29deg); mask-image:linear-gradient(90deg,transparent,black 70%); background:
+  repeating-linear-gradient(90deg,#fff4 0 2px,transparent 2px 50px),
+  repeating-linear-gradient(90deg,#fff6 0 2px,transparent 2px 10px) left 35% / 100% 8px no-repeat,
+  repeating-linear-gradient(90deg,#fff6 0 2px,transparent 2px 10px) left 65% / 100% 8px no-repeat,
+  repeating-linear-gradient(90deg,#ffffff09 0 50px,transparent 50px 100px); }
+.rb-recap-score { font:600 58px/1 'Oswald',sans-serif; letter-spacing:-.03em; color:#fff; }
+.rb-recap-hero div { min-width:0; text-shadow:0 1px 3px #111; }
+.rb-recap-hero div span { font-size:12px; font-weight:500; color:#eee; }
+.rb-recap h3 { font:500 17px/1.3 'Oswald',sans-serif; margin:0; letter-spacing:.015em; text-transform:uppercase; }
+.rb-recap-label { gap:9px; min-height:50px; padding:10px 16px; border-bottom:1px solid var(--hairline); }
+.rb-recap-label svg { color:#fd666b; }
+.rb-recap-label > .rb-recap-stars { color:#efc55c; font-size:12px; letter-spacing:1px; }
+.rb-recap-label > :last-child { margin-left:auto; }
+.rb-recap-label > span:last-child { font:500 14px 'IBM Plex Mono',monospace; color:var(--slate); }
+.rb-recap-row { display:flex; gap:11px; align-items:center; padding:12px 16px; text-decoration:none; color:var(--chalk); min-width:0; min-height:63px; }
+.rb-recap-row + .rb-recap-row { border-top:1px solid rgba(255,255,255,.065); }
+.rb-recap-row:hover { background:var(--panel-alt); }
+.rb-recap-row:focus-visible { outline-offset:-3px; }
+.rb-recap-icon { display:grid; place-items:center; width:39px; height:34px; flex:none; color:#f8f8f9; font:500 12px 'Oswald',sans-serif; background:linear-gradient(120deg,color-mix(in srgb,var(--school) 60%,#191a1d),#25272b); border:1px solid #ffffff26; border-radius:6px; }
+.rb-recap-wins .rb-recap-icon { background:var(--panel-alt); color:var(--slate); font-family:'IBM Plex Mono',monospace; }
+.rb-recap-player { flex:1 1 auto; min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; font-size:13px; line-height:1.35; }
+.rb-recap-player small { font-size:12px; color:#b7babe; }
+.rb-recap-row time { font-size:10px; line-height:1.5; color:var(--slate); text-align:right; flex:0 0 56px; }
+.rb-recap-card > button { border-top:1px solid var(--hairline); margin-top:auto; padding:10px 16px; text-align:left; color:#e0e1e3; }
+.rb-recap-empty, .rb-recap-error { font-size:13px; padding:20px 16px; margin:0; color:var(--slate); }
+.rb-recap-list { margin-top:12px; scroll-margin-top:80px; }
+.rb-recap-list time { flex-basis:auto; }
+.rb-recap-pages { justify-content:center; gap:20px; padding:8px; border-top:1px solid var(--hairline); }
+.rb-recap-pages button { color:var(--chalk); }
+.rb-recap-tabs { display:none; }
+.rb-recap.rb-recap-watch { margin-bottom:16px; }
+@media(min-width:1021px) and (max-width:1130px){
+  .rb-recap-label { gap:6px; padding:10px 12px; }
+  .rb-recap h3 { font-size:15px; }
+}
+@media(max-width:1020px){
+  .rb-recap-grid { grid-template-columns:1fr; }
+  .rb-recap-card[data-focused=false] { display:none; }
+  .rb-recap-tabs { display:flex; gap:4px; background:var(--panel); border-radius:8px; padding:4px; margin-bottom:10px; }
+  .rb-recap-tabs button { flex:1; border-radius:5px; padding:8px 0; }
+  .rb-recap-tabs button[aria-pressed=true] { background:var(--hairline); color:var(--chalk); }
+}
+@media(max-width:600px){
+  .rb-recap-head { gap:4px 10px; }
+  .rb-recap-controls { margin-left:0; }
+  .rb-recap-period { margin-left:auto; }
+  .rb-recap .rb-recap-title { font-size:18px; }
+  .rb-recap-period, .rb-recap-tabs button { font-size:11px; }
+  .rb-recap-row { padding:11px 12px; gap:9px; }
+  .rb-recap-list time { flex-basis:56px; }
+  .rb-recap-hero { min-height:86px; }
+  .rb-recap-score { font-size:48px; }
+  .rb-recap { margin-bottom:24px; }
+}
+.rb-pitch-check { --check:#8ed2a2; margin-top:10px; border:1px solid var(--hairline); border-left:3px solid var(--check); border-radius:5px; padding:11px 13px; font-size:12px; background:var(--ink); }
+.rb-pitch-check.has-flags { --check:#f3c670; }
+.rb-pitch-check > div { display:flex; gap:4px 10px; align-items:center; flex-wrap:wrap; }
+.rb-pitch-check > div span { color:var(--slate); }
+.rb-pitch-check b { margin-left:auto; color:var(--check); font-weight:600; }
+.rb-pitch-check ul { margin:9px 0 0; padding-left:15px; overflow-wrap:anywhere; }
+.rb-pitch-check li + li { margin-top:5px; }
+.rb-pitch-check li::marker { color:var(--check); }

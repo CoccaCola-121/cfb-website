@@ -92,6 +92,8 @@
 <script src="/visit-rules.js" onerror="this.onerror=null;this.src='/visit-rules.js?retry=1'"></script>
 <script src="/hs-pitch-library.js" onerror="this.onerror=null;this.src='/hs-pitch-library.js?retry=1'"></script>
 <script src="/archive-season.js" onerror="this.onerror=null;this.src='/archive-season.js?retry=1'"></script>
+<script src="/coach-recap.js" onerror="this.onerror=null;this.src='/coach-recap.js?retry=1'"></script>
+<script src="/pitch-checker.js" onerror="this.onerror=null;this.src='/pitch-checker.js?retry=1'"></script>
 <script>
 (function(){
 
@@ -2196,6 +2198,7 @@ async function logout(){
     try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch (e) {}
   }
   SESSION = null;
+  UI.coachRecap = null;
   UI.modLogEntries=[];UI.modLogLoaded=false;UI.modLogNext=null;
   UI.watchlistIds = []; UI.watchlistLoaded = false; UI.watchlistTeam = ''; UI.watchlistStage = ''; UI.watchlistVersion=-1; UI.watchlistError = ''; UI.watchlistPending = {}; UI.pendingWatchlistBulk = null;
   UI.pendingDiscordUser = null;
@@ -3568,16 +3571,17 @@ function render(){
     return;
   }
   syncWatchlistScope();
+  syncCoachRecap();
   let html = renderNav();
   if(UI.leagueSyncError)html+='<div class="rb-card" role="alert" style="padding:14px;margin-bottom:14px;">'+escapeHtml(UI.leagueSyncError)+' <button class="rb-btn" id="rb-retry-league">Refresh board</button></div>';
   if (UI.lastSummary) html += renderSummaryBanner();
   if (DB.unmatched.length) html += renderUnmatchedReview();
-  if (UI.view === 'feed') html += renderFeed();
+  if (UI.view === 'feed') html += renderCoachRecap(false) + renderFeed();
   else if (UI.view === 'setup') html += canViewSettings() ? renderClassSetup() : renderAccessDenied();
   else if (UI.view === 'modlog') html += canViewSettings() ? renderModLog() : renderAccessDenied();
   else if (UI.view === 'thread') html += renderThread();
   else if (UI.view === 'prospect') html += renderProspectDetail();
-  else if (UI.view === 'watchlist') html += renderWatchlist();
+  else if (UI.view === 'watchlist') html += renderCoachRecap(true) + renderWatchlist();
   else if (UI.view === 'myoffers') html += renderMyOffers();
   else if (UI.view === 'mycommits') html += renderMyCommits();
   else if (UI.view === 'teams') html += renderTeamsPage();
@@ -4619,7 +4623,7 @@ function syncHSVisitDraft(text,force=false){
  const updated=syncCoachVisitText(syncCampusVisitText(text,next),next);
  const error=NZCFLVisitRules.error(DB,{text:updated,visits:next});if(error)throw Error(error);
  const field=document.getElementById('rb-sheet-text');
- if(field){field.value=updated;captureOfferDraft();}
+ if(field){field.value=updated;captureOfferDraft();updatePitchCheck();}
  UI.hsVisitsDirty=false;
  return updated;
 }
@@ -4719,7 +4723,7 @@ function buildHSPitchDraft(pitchless=false){
   }
   const visitError=NZCFLVisitRules.error(DB,{text:built.text});if(visitError)throw Error(visitError);
   if(field.value.trim() && !window.confirm(pitchless?'Replace the current draft with a pitchless walk-on offer?':'Replace the current draft with your saved pitches?'))return;
-  field.value=built.text;captureOfferDraft();UI.hsVisitsDirty=false;error.textContent='';
+  field.value=built.text;captureOfferDraft();updatePitchCheck();UI.hsVisitsDirty=false;error.textContent='';
   UI.hsBuilderOpen=false;
   const builder=document.getElementById('rb-hs-pitch-builder');if(builder)builder.open=false;
   field.focus();field.scrollIntoView?.({block:'nearest'});
@@ -5229,6 +5233,61 @@ function createCprPlayer(input){
   return id;
 }
 function renderAfterWatchlist(){if(!UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit && !UI.playerRename)render();}
+function recapScope(){
+  return JSON.stringify([SESSION?.discordId,teamKey(SESSION?.team),watchlistCycleKey()]);
+}
+function syncCoachRecap(){
+  if(!SESSION?.discordId || !SESSION.team || !globalThis.NZCFLCoachRecap || settingsDraft || !UI.leagueVerified || !apiAvailable())return;
+  const scope=recapScope();
+  if(UI.coachRecap?.scope===scope)return;
+  UI.coachRecap={scope,focus:'wins',page:0,watchCollapsed:true};
+  void loadCoachRecap('open');
+}
+async function loadCoachRecap(action){
+  const recap=UI.coachRecap;
+  if(!recap || recap.busy || recap.scope!==recapScope() || !SESSION?.team)return;
+  recap.busy=true;recap.error='';
+  const body={action,owner:SESSION.discordId,team:SESSION.team,cycleKey:watchlistCycleKey(),boardVersion:DB.updatedAt,version:recap.version};
+  try{
+    const {response,data}=await offerRequest('/api/coach-recap',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)},15000,'The recap took too long to load.');
+    if(!response.ok || !data.ok || data.cycleKey!==body.cycleKey)throw Error(data.error || 'Recap unavailable.');
+    Object.assign(recap,{baseline:data.baseline,version:data.version,page:0,full:false,expanded:''});
+  }catch(error){recap.error=error.message;}
+  finally{
+    recap.busy=false;
+    if(recap===UI.coachRecap && recap.scope===recapScope() && ['feed','watchlist'].includes(UI.view))renderAfterWatchlist();
+  }
+}
+function renderCoachRecap(watchOnly){
+  const recap=UI.coachRecap;
+  if(!SESSION?.team || !recap || recap.scope!==recapScope())return '';
+  if(!recap.version)return recap.error?'<div class="rb-recap-error" role="alert">'+escapeHtml(recap.error)+' <button class="rb-btn" data-recap="retry">Retry</button></div>':'';
+  return NZCFLCoachRecap.render({state:DB,team:SESSION.team,watchlist:UI.watchlistIds,watchReady:UI.watchlistLoaded,watchError:UI.watchlistError,
+    recap:{...recap,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,escape:escapeHtml,brand:getTeamBranding});
+}
+function bindCoachRecap(){
+  document.querySelectorAll('[data-recap]').forEach(button=>button.onclick=async()=>{
+    const recap=UI.coachRecap;
+    if(!recap || recap.scope!==recapScope() || recap.busy)return;
+    const [action,group]=button.dataset.recap.split('-');
+    if(action==='reload')return loadWatchlist();
+    if(action==='retry'){await syncLeagueState(false,{force:true});return loadCoachRecap('open');}
+    if(action==='seen'){button.disabled=true;return loadCoachRecap('seen');}
+    if(action==='toggle'){
+      const field=UI.view==='watchlist'?'watchCollapsed':'collapsed';
+      recap[field]=!recap[field];
+    }
+    if(action==='period')recap.full=!recap.full;
+    if(action==='focus'){recap.focus=group;recap.expanded='';}
+    if(action==='expand'){recap.expanded=recap.expanded===group?'':group;recap.focus=group;}
+    if(action==='close')recap.expanded='';
+    recap.page=action==='next'?recap.page+1:action==='prev'?Math.max(0,recap.page-1):0;
+    render();
+    if(action==='next' || action==='prev' || (action==='expand' && recap.expanded))
+      document.querySelector('.rb-recap-list')?.scrollIntoView({block:'start'});
+    else document.querySelector('[data-recap="'+button.dataset.recap+'"]')?.focus({preventScroll:true});
+  });
+}
 function watchlistCycleKey(){return NZCFLWatchlistScope.key(DB);}
 function watchlistContextMatches(team,cycleKey){return !!SESSION && teamKey(SESSION.team)===team && watchlistCycleKey()===cycleKey;}
 function syncWatchlistScope(load=true){
@@ -6144,6 +6203,23 @@ function clearOfferDraft(key){
   try { window.localStorage.removeItem(key); } catch(e) {}
 }
 
+function updatePitchCheck(){
+  const result=document.getElementById('rb-pitch-check'), input=document.getElementById('rb-sheet-text');
+  if(!SESSION?.team || !result || !input || !globalThis.NZCFLPitchChecker)return;
+  const cpr=recruitingStage()==='cpr', text=cpr?input.value:stripWrappingQuotes(input.value);
+  let prospect=DB.prospects[UI.submitTargetId];
+  if(!prospect && text.trim()){
+    if(cpr){
+      const name=document.getElementById('rb-cpr-offer-name')?.value;
+      const position=document.getElementById('rb-cpr-offer-position')?.value;
+      try{prospect=NZCFLCprRules.resolveOffer(DB.fullRoster,text,{name,position});}catch{}
+    }else prospect=findProspectFromOffer(text);
+  }
+  const brand=getTeamBranding(SESSION.team);
+  const check=NZCFLPitchChecker.check({state:DB,team:SESSION.team,aliases:[brand?.abbrev,brand?.displayName],prospect,text});
+  result.innerHTML=NZCFLPitchChecker.render(check,escapeHtml);
+}
+
 function renderSubmitModal(){
   const draft=readOfferDraft();
   const target = UI.submitTargetId && DB.prospects[UI.submitTargetId] ? DB.prospects[UI.submitTargetId] : null;
@@ -6166,6 +6242,7 @@ function renderSubmitModal(){
       '<p id="rb-draft-help" style="font-size:12px;color:var(--slate);margin:0 0 10px;">Review and edit your draft here. Only Post offer submits it.</p>' +
       '<textarea class="rb-textarea rb-scrollbar" id="rb-sheet-text" aria-describedby="rb-draft-help" rows="10" placeholder="' + escapeHtml(placeholder) + '" ' + (locked ? 'disabled' : '') + '>' + escapeHtml(draft.text || '') + '</textarea>' +
       (pitchOffer || recruitingStage() === 'cpr' ? '<div id="rb-pitch-count" role="status" class="rb-transfer-limit">0 / 800 pitch words · include your own header</div>' : '') +
+      '<div id="rb-pitch-check" role="status" aria-live="polite"></div>' +
       '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">' +
         '<button type="button" class="rb-btn" data-close-modal="1">Cancel</button>' +
         '<button type="button" class="rb-btn rb-btn-gold" id="rb-submit-sheet-btn" ' + (UI.submitting || locked ? 'disabled' : '') + '>' + (locked ? 'Offers locked' : (UI.submitting ? 'Posting...' : 'Post offer')) + '</button>' +
@@ -6509,6 +6586,7 @@ function bindEvents(){
   });
   const archiveButton=document.getElementById('rb-archive-cycle');if(archiveButton)archiveButton.onclick=function(){return archiveCurrentCycle();};
   restoreRescindDraft();
+  bindCoachRecap();
   bindScholarshipTemplates();
   bindHSPitches();
   const bulkOffer=document.getElementById('rb-offer-all-shown');if(bulkOffer)bulkOffer.onclick=requestBulkOffers;
@@ -6806,12 +6884,19 @@ function bindEvents(){
   };
   if (pitchInput){
     const updateCount=pitchInput.oninput;
-    pitchInput.oninput=function(){ captureOfferDraft(); if(updateCount) updateCount(); };
+    let checkTimer;
+    function updateDraft(){
+      captureOfferDraft();
+      if(updateCount)updateCount();
+      clearTimeout(checkTimer);checkTimer=setTimeout(updatePitchCheck,180);
+    }
+    pitchInput.oninput=updateDraft;
     ['rb-cpr-offer-name','rb-cpr-offer-position'].forEach(function(id){
       const field=document.getElementById(id);
-      if(field) { field.oninput=captureOfferDraft; field.onchange=captureOfferDraft; }
+      if(field) { field.oninput=updateDraft; field.onchange=updateDraft; }
     });
     if(updateCount) updateCount();
+    updatePitchCheck();
   }
   const submitSheetBtn = document.getElementById('rb-submit-sheet-btn');
   if (submitSheetBtn) submitSheetBtn.onclick = async function(){

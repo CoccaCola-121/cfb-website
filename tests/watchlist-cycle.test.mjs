@@ -6,6 +6,7 @@ import {initializeTransactionalState,readTransactionalState} from '../functions/
 import {onRequestPut as save} from '../functions/api/league/state.js';
 import {onRequestGet as get,onRequestPost as post} from '../functions/api/watchlist.js';
 import {signSession} from '../functions/_lib/auth.js';
+import {onRequestPost as recap} from '../functions/api/coach-recap.js';
 
 async function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
@@ -74,4 +75,42 @@ test('supplemental players keep existing private watchlists in the same recruiti
  const after=await f.call(get);assert.equal(after.cycleKey,before.cycleKey);assert.deepEqual(after.ids,['r1']);
  assert.equal((await f.call(post,{cycleKey:before.cycleKey,prospectId:'r2',flagged:true})).status,200);
  assert.deepEqual((await f.call(get)).ids,['r1','r2']);
+});
+
+test('recap checkpoints are private, scoped and advance only on a new login or explicit acknowledgment',async t=>{
+ const {env,db,sql,call,update}=await fixture(t);
+ const {cycleKey}=await call(get);
+ const identity={owner:'coach',team:'Michigan State',cycleKey,action:'open'};
+ const session=async user=>'nzcfl_session='+await signSession(env,{discordId:user});
+ const first=await session('coach');
+ async function request(cookie,patch={}){
+  const response=await recap({env,request:new Request('https://test/api/coach-recap',{method:'POST',headers:{cookie},body:JSON.stringify({...identity,...patch})})});
+  assert.match(response.headers.get('cache-control'),/private, no-store/);
+  return {status:response.status,...await response.json()};
+ }
+ assert.equal((await request('')).status,401);
+ assert.equal((await request(await session('other'))).status,409);
+ assert.equal((await request(await session('admin'))).status,409);
+ assert.equal(sql.prepare("SELECT name FROM sqlite_master WHERE name='private_coach_recaps'").get(),undefined);
+ for(const patch of [{team:'Alabama'},{owner:'second'},{cycleKey:'old'}])assert.equal((await request(first,patch)).status,409);
+ const opened=await request(first);
+ assert.equal(opened.status,200);assert.equal(opened.baseline,null);
+ const live=await update(s=>{s.prospects.r1.commitTeam='Michigan State';});
+ assert.deepEqual(await request(first),opened);
+ await new Promise(resolve=>setTimeout(resolve,3));
+ const second=await session('coach'),current=await request(second);
+ assert.deepEqual(current.baseline.commits,{});
+ assert.deepEqual(await request(second),current);
+ assert.deepEqual(await request(first),current);
+ assert.equal((await request(await session('second'),{owner:'second'})).baseline,null);
+ const seen={action:'seen',version:current.version,boardVersion:live.updatedAt};
+ assert.equal((await request(first,seen)).status,409);
+ assert.equal((await request(second,{...seen,boardVersion:0})).status,409);
+ const cleared=await request(second,seen);
+ assert.deepEqual(cleared.baseline.commits,{r1:'michigan state'});
+ assert.equal((await request(second,seen)).status,409);
+ assert.deepEqual(await readTransactionalState(db),live);
+ await update(s=>{s.recruitingStage='transfer';});
+ assert.equal((await request(second)).status,409);
+ assert.equal((await request(second,{cycleKey:(await call(get)).cycleKey})).baseline,null);
 });

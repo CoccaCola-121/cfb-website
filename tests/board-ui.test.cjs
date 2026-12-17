@@ -11,7 +11,7 @@ const boot = script.lastIndexOf('\napplyRoute(routeFromPath(window.location.path
 assert(boot > 0, 'The app bootstrap must be identifiable without executing network requests.');
 const source = script.slice(0, boot) + `
   globalThis.app = { DB, UI, committedPromiseOffers, massRescindMatches, confirmMassRescind, saveRescinds, archiveCurrentCycle, archiveSeasonValue, currentOfferAutoPreview, autoPreviewStatus, updateConditionalRulePreview, importEarlyDeclarees, renderEarlyDeclareesSettings, expireSuspendedRequests, saveSuspendedOffer, restoreSuspendedOffer, renderProspectDetail, renderProspectVisits, syncLeagueState, syncSubmitModalLock, offerRequest, watchlistNumbers, renderWatchlist, submitHighSchoolOffer, ownOfferTypeBadge, renderOwnTypeFilter, mergeLeagueState, renderOfferAmendments, captureOfferDraft, readOfferDraft, clearOfferDraft, offerDraftKey, applyConditionalRescinds, readRescindRuleForm, validateRescindRuleDraft, requestQuickWalkon, renderQuickWalkonConfirm, canQuickOfferWalkon, quickOfferWalkon, renderQuickWalkon, renderProspectBoardCard, scheduleSummaryCountdown, dismissSummaryBanner, bindFloatingSubmit, extractPromises, cleanDisplayPromises, readCprBoard, updateBucksEntries, renderBucksSettings, renderCprProfile, cprPreviousSchool, ensureCprScholarshipThreads, renderAutoCommitSettings, stageAutoCommits, readScholarshipCapacity, buildPromiseArchive, parseCsvRows, offerCountForProspect, refreshScholarshipHistory, submitCprOffer, renderSubmitModal, createCprPlayer, loadClassData, resetOfferWindow, setOffersLocked, offersLocked, pendingCommitChanges, restoreSettingsDraft, renderOfferBlock, renderRescindFilterFields, renderVisitLedger, visibleBoardProspectIds, setRecruitingStage, requestReset, approveDangerReset, beginSettingsDraft, hasSettingsChanges, canLeaveSettings, saveSettingsChanges, saveDBNow, leagueStatePayload, mergeSettingsValue, updateCommitsFromSheet, runBackupNow, setTransferFilter, renderTransferFilters, renderClassSetup, requestManualCommitOverride, applyManualCommitOverride, requestClearCommit, clearManualCommitOverride, applyManualCommitOverrides, clearRecruitingBoard, findProspectFromSheetRow, transferCardStyle, parseFullClass, prospectFromRosterRow, confirmTransferImport, releaseSingleStageBoard, addOfferDirect, render, renderNav, navigateTo, applyRoute, setReady(){ dbReady = true; sessionReady = true; }, renderFeed, renderBoardSearchResults, renderTeamsPage,
-    renderThreadProspectList, renderProspectDetail, builtInTeamBranding, getTeamBranding, allTeamBrands, activeTeamBrands, isTeamAvailable, teamMatchesForQuery,
+    renderThreadProspectList, renderProspectDetail, builtInTeamBranding, getTeamBranding, allTeamBrands, activeTeamBrands, isTeamAvailable, teamMatchesForQuery, updatePitchCheck,
     loadWatchlist, toggleWatchlist, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
@@ -76,6 +76,8 @@ function harness() {
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'promise-lists.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'hs-pitch-library.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'visit-rules.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(rootDir, 'coach-recap.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(rootDir, 'pitch-checker.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(rootDir, 'archive-season.js'), 'utf8'), context);
   vm.runInContext(source, context);
   const { app } = context;
@@ -95,6 +97,48 @@ function harness() {
 function prospectIDs(html) {
   return [...html.matchAll(/data-prospect-card="1"[^>]*data-open-prospect="([^"]+)"/g)].map(match => match[1]);
 }
+
+test('recap links to recruits on the board and is hidden after an account change',()=>{
+  const {app,elements}=harness();
+  app.setReady();
+  app.UI.view='feed';
+  app.syncWatchlistScope();
+  app.UI.watchlistIds=['r1'];
+  app.UI.watchlistLoaded=true;
+  app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,baseline:null};
+  app.render();
+  const board=elements['rb-app'].innerHTML;
+  assert.match(board,/Recruiting recap/);
+  assert.match(board,/Class to date/);
+  assert.match(board,/Watchlist activity/);
+  assert.match(board,/Five-star commitments/);
+  assert.match(board,/href="\/prospect\/r1"/);
+  assert.doesNotMatch(board,/wvu-stadium/);
+  app.setSession({team:'Michigan State',discordId:'different',accessLevel:'coach'});
+  app.render();
+  assert.doesNotMatch(elements['rb-app'].innerHTML,/Recruiting recap/);
+});
+
+test('pitch check updates the warning without rewriting a draft or disabling posting',()=>{
+  const {app,elements}=harness();
+  app.UI.submitTargetId='r2';
+  assert.match(app.renderSubmitModal(),/id="rb-pitch-check"/);
+  const result=elements['rb-pitch-check']=element();
+  const field=elements['rb-sheet-text']=element();
+  const button=elements['rb-submit-sheet-btn']=element();
+  const draft='Michigan State offers #2 Morgan Baker\nWalk-On';
+  field.value=draft;
+  app.updatePitchCheck();
+  assert.match(result.innerHTML,/require a scholarship/);
+  assert.equal(field.value,draft);
+  assert.ok(!button.disabled);
+  field.value=draft.replace('Walk-On','Scholarship');
+  app.updatePitchCheck();
+  assert.match(result.innerHTML,/No flags/);
+  field.value='';
+  app.updatePitchCheck();
+  assert.equal(result.innerHTML,'');
+});
 
 test('opening the board renders summaries without hidden recruit cards', () => {
   const { app } = harness();
