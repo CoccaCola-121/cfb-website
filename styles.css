@@ -1050,7 +1050,7 @@ html { scrollbar-gutter: stable; }
 .rb-recap-row time { font-size:10px; line-height:1.5; color:var(--slate); text-align:right; flex:0 0 56px; }
 .rb-recap-card > button { border-top:1px solid var(--hairline); margin-top:auto; padding:10px 16px; text-align:left; color:#e0e1e3; }
 .rb-recap-empty, .rb-recap-error { font-size:13px; padding:20px 16px; margin:0; color:var(--slate); }
-.rb-recap-list { margin-top:12px; scroll-margin-top:80px; }
+.rb-recap-list { margin-top:12px; }
 .rb-recap-list time { flex-basis:auto; }
 .rb-recap-row.rb-recap-own-star { background:linear-gradient(100deg,#efc55c20,transparent); box-shadow:inset 3px 0 #efc55c; }
 .rb-recap-own-star .rb-recap-player :is(strong,b) { color:#ffda7f; }
@@ -1090,8 +1090,18 @@ html { scrollbar-gutter: stable; }
   .rb-activity-filters label { gap:6px; padding:0 8px; }
   .rb-activity-filters input::placeholder { font-size:13px; }
 }
-.rb-recap-pages { justify-content:center; gap:20px; padding:8px; border-top:1px solid var(--hairline); }
-.rb-recap-pages button { color:var(--chalk); }
+.rb-recap-pages { justify-content:center; gap:8px; padding:6px; border-top:1px solid var(--hairline); }
+.rb-recap-pages button { min-width:44px; padding:8px; color:var(--chalk); border-radius:6px; }
+.rb-recap-pages button:hover:not(:disabled) { background:var(--panel-alt); }
+.rb-recap-pages span { display:flex; align-items:center; gap:7px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rb-recap-pages input { width:52px; padding:6px 2px; border:1px solid var(--hairline); border-radius:6px; background:var(--ink); color:var(--chalk); text-align:center; font-size:16px; }
+.rb-recap-pages input:focus { border-color:var(--accent-hover); }
+@media(max-width:420px){
+  .rb-recap-pages { gap:2px; padding:4px 2px; }
+  .rb-recap-pages button { padding-inline:3px; }
+  .rb-recap-pages span { gap:4px; }
+  .rb-recap-pages input { width:44px; min-height:40px; }
+}
 .rb-recap-tabs { display:none; }
 .rb-recap.rb-recap-watch { margin-bottom:16px; }
 @media(min-width:1021px) and (max-width:1130px){

@@ -145,31 +145,65 @@ test('recap highlights only home five-stars, keeps three cards and routes recent
   assert.doesNotMatch(app.renderMyOffers(),/rb-recap-rules/);
 });
 
-test('View all opens and closes inline without moving the board, while pagination returns to the list',async()=>{
-  const {app,context}=harness();
+test('View all and activity page changes keep the pager in place without scrolling to the list',async()=>{
+  const {app,context,elements}=harness();
   app.setReady();
   app.UI.view='feed';
   app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,baseline:null,page:0};
-  const buttons=['expand-watch','close','next'].map(recap=>({
-    dataset:{recap},focus(options){assert.equal(options.preventScroll,true);}
+  const buttons=[['expand-watch'],['close'],['next','1'],['last','3'],['prev','2'],['first','0']].map(([recap,page])=>({
+    dataset:{recap,page},focus(options){assert.equal(options.preventScroll,true);}
   }));
   const doc=context.document, queryAll=doc.querySelectorAll;
-  let listScrolls=0;
+  const pager={
+    getBoundingClientRect(){
+      const top=(app.UI.coachRecap.page===3?460:760)-context.window.scrollY;
+      return {top,bottom:top+50};
+    },
+    querySelector:selector=>buttons.find(b=>selector==='[data-recap="'+b.dataset.recap+'"]')
+  };
   doc.querySelectorAll=selector=>selector==='[data-recap]'?buttons:queryAll(selector);
-  doc.querySelector=selector=>selector==='.rb-recap-list'?{scrollIntoView(){listScrolls++;}}:
-    buttons.find(b=>selector==='[data-recap="'+b.dataset.recap+'"]') || null;
-  context.window.scrollY=116;
+  doc.querySelector=selector=>selector==='.rb-recap-list'?{scrollIntoView(){assert.fail('Unexpected scroll to list');}}:
+    selector==='.rb-recap-pages'?pager:pager.querySelector(selector) || null;
+  context.window.innerHeight=700;
+  context.window.scrollY=400;
   context.window.scrollTo=position=>{context.window.scrollY=position.top;};
+  context.window.scrollBy=position=>{context.window.scrollY+=position.top;};
   app.render();
   await buttons[0].onclick();
   assert.equal(app.UI.coachRecap.expanded,'watch');
   await buttons[1].onclick();
   assert.equal(app.UI.coachRecap.expanded,'');
-  assert.equal(context.window.scrollY,116);
-  assert.equal(listScrolls,0);
+  assert.equal(context.window.scrollY,400);
   await buttons[0].onclick();
-  await buttons[2].onclick();
-  assert.equal(listScrolls,1);
+  elements['rb-activity-results']={querySelectorAll:()=>[]};
+  for(const button of buttons.slice(2)){
+    await button.onclick();
+    assert.equal(app.UI.coachRecap.page,Number(button.dataset.page));
+    assert.equal(pager.getBoundingClientRect().top,360);
+  }
+});
+
+test('activity page field accepts complete numbers on Enter or blur and cancels on Escape',()=>{
+  const {app,context,elements}=harness();
+  app.UI.view='watchlist';
+  const recap=app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,page:1};
+  const input={dataset:{pageCount:'17'},defaultValue:'2',blur(){this.onblur();}};
+  elements['rb-activity-results']={querySelectorAll:()=>[]};
+  const doc=context.document, queryAll=doc.querySelectorAll;
+  doc.querySelectorAll=selector=>selector==='[data-page-count]'?[input]:queryAll(selector);
+  app.bindEvents();
+  input.onfocus();
+  assert.equal(input.value,'');
+  assert.equal(input.placeholder,'2');
+  for(const [text,key,expected] of [['12','Enter',12],['5','blur',5],['8','Escape',2],['','blur',2],
+    ['0','Enter',1],['999','blur',17],['1.5','Enter',2],['invalid','blur',2]]){
+    recap.page=1;
+    input.value=text;
+    if(key==='blur')input.blur();
+    else input.onkeydown({key,preventDefault(){}});
+    assert.equal(recap.page,expected-1);
+    assert.equal(input.value,String(expected));
+  }
 });
 
 test('activity types toggle independently, All retains the search and Reset clears both',()=>{

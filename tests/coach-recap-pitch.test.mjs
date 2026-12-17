@@ -186,6 +186,36 @@ test('filtered watchlist results regroup only matching activity, with the same e
   }
 });
 
+test('watchlist pagination uses filtered page counts, including the short last page',()=>{
+  const state=board();
+  const watchlist=Array.from({length:48},(_,rank)=>{
+    const id='p'+rank;
+    state.prospects[id]={id,name:'Player '+rank,rank:rank+1,commitTeam:rank<31?'Beta':'Delta'};
+    return id;
+  });
+  for(const watchOnly of [false,true]){
+    const prefs={expanded:'watch',watchKinds:['commit'],watchQuery:'Beta',page:0};
+    const render=()=>recap.render({state,team:'Alpha',watchlist,watchReady:true,watchOnly,recap:prefs,
+      brand:()=>null,escape:String}).split('id="rb-activity-results">')[1];
+    const first=render();
+    assert.match(first,/data-recap="first" data-page="0" disabled/);
+    assert.match(first,/data-recap="prev" data-page="0" disabled/);
+    assert.match(first,/data-recap="next" data-page="1">Next/);
+    assert.match(first,/data-recap="last" data-page="2">Last/);
+    assert.match(first,/data-page-count="3"[^>]*value="1"> \/ 3/);
+    prefs.page=2;
+    const last=render();
+    assert.match(last,/data-open-prospect="p30"/);
+    assert.equal(last.match(/data-open-prospect=/g).length,1);
+    assert.match(last,/data-page-count="3"[^>]*value="3"> \/ 3/);
+    assert.match(last,/data-recap="first" data-page="0">First/);
+    assert.match(last,/data-recap="next" data-page="2" disabled/);
+    assert.match(last,/data-recap="last" data-page="2" disabled/);
+    prefs.watchQuery='Player 30';
+    assert.doesNotMatch(render(),/rb-recap-pages/);
+  }
+});
+
 test('conditional history includes personal rescinds by rule and time, independent of flags and current rules',()=>{
   const state=board();
   state.conditionalRescinds=[{id:'known',team:'Alpha',name:'Receiver limit'},{id:'unused',team:'Alpha',lastTriggeredAt:502}];

@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=rule-progress" onerror="this.onerror=null;this.href='/styles.css?v=rule-progress-retry'">
+<link rel="stylesheet" href="/styles.css?v=activity-pages" onerror="this.onerror=null;this.href='/styles.css?v=activity-pages-retry'">
 <style>
 /* Match quick scholarship and walk-on button typography exactly. */
 .rb-quick-offer-btn { font-family:Inter,sans-serif; font-size:14px; font-weight:600; line-height:normal; }
@@ -122,7 +122,7 @@
 <script src="/visit-rules.js" onerror="this.onerror=null;this.src='/visit-rules.js?retry=1'"></script>
 <script src="/hs-pitch-library.js" onerror="this.onerror=null;this.src='/hs-pitch-library.js?retry=1'"></script>
 <script src="/archive-season.js" onerror="this.onerror=null;this.src='/archive-season.js?retry=1'"></script>
-<script src="/coach-recap.js?v=rule-progress" onerror="this.onerror=null;this.src='/coach-recap.js?v=rule-progress&retry=1'"></script>
+<script src="/coach-recap.js?v=activity-pages" onerror="this.onerror=null;this.src='/coach-recap.js?v=activity-pages&retry=1'"></script>
 <script src="/pitch-checker.js" onerror="this.onerror=null;this.src='/pitch-checker.js?retry=1'"></script>
 <script>
 (function(){
@@ -5409,6 +5409,12 @@ function renderCoachRecap({offersOnly=false,resultsOnly=false}={}){
   return NZCFLCoachRecap.render({state:DB,team:SESSION.team,watchlist:UI.watchlistIds,watchReady:UI.watchlistLoaded,watchError:UI.watchlistError,
     recap:{...recap,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,offersOnly,resultsOnly,escape:escapeHtml,brand:getTeamBranding});
 }
+// Keep the search fields and the rest of the board mounted when changing results.
+function refreshActivityResults(results){
+  results.innerHTML=renderCoachRecap({resultsOnly:true});
+  bindCoachRecap(results);
+  bindProspectLinks(results);
+}
 function bindActivityFilters(){
   const search=document.getElementById('rb-activity-search');
   if(!search)return;
@@ -5430,21 +5436,56 @@ function bindActivityFilters(){
       button.setAttribute('aria-pressed',String(kind==='all'?!kinds.size:kinds.has(kind)));
     });
     reset.disabled=!kinds.size && !search.value.trim();
-    // Only replace the result rows. Keep the mobile keyboard and the separate
-    // watchlist player search intact, even on a board with thousands of flags.
-    results.innerHTML=renderCoachRecap({resultsOnly:true});
-    bindCoachRecap(results);
-    bindProspectLinks(results);
+    refreshActivityResults(results);
   }
   search.oninput=()=>update();
   buttons.forEach(button=>button.onclick=()=>update(button.dataset.activityKind));
   reset.onclick=()=>{search.value='';update('all');search.focus({preventScroll:true});};
 }
+function changeRecapPage(page,action){
+  const recap=UI.coachRecap;
+  if(!recap || recap.scope!==recapScope() || recap.busy)return;
+  const results=document.getElementById('rb-activity-results');
+  const before=document.querySelector('.rb-recap-pages')?.getBoundingClientRect();
+  recap.page=page;
+  if(results)refreshActivityResults(results);
+  else render();
+  const pager=document.querySelector('.rb-recap-pages');
+  if(!pager)return;
+  // Wrapped rows and a short final page can change the list height. Keep the
+  // visible pager under the pointer instead of scrolling to the first row.
+  if(before && before.bottom>0 && before.top<window.innerHeight){
+    const shift=pager.getBoundingClientRect().top-before.top;
+    if(shift)window.scrollBy({top:shift,behavior:'instant'});
+  }
+  if(action)pager.querySelector('[data-recap="'+action+'"]')?.focus({preventScroll:true});
+}
 function bindCoachRecap(root=document){
+  root.querySelectorAll('[data-page-count]').forEach(input=>{
+    // Keep the current page visible without relying on mobile text selection.
+    input.onfocus=()=>{
+      input.placeholder=input.defaultValue;
+      input.value='';
+    };
+    input.onkeydown=event=>{
+      if(event.key!=='Enter' && event.key!=='Escape')return;
+      event.preventDefault();
+      if(event.key==='Escape')input.value=input.defaultValue;
+      input.blur();
+    };
+    input.onblur=()=>{
+      const text=input.value.trim();
+      const current=Number(input.defaultValue);
+      const page=/^\d+$/.test(text)?Math.max(1,Math.min(Number(text),Number(input.dataset.pageCount))):current;
+      input.value=String(page);
+      if(page!==current)changeRecapPage(page-1);
+    };
+  });
   root.querySelectorAll('[data-recap]').forEach(button=>button.onclick=async()=>{
     const recap=UI.coachRecap;
     if(!recap || recap.scope!==recapScope() || recap.busy)return;
     const [action,group]=button.dataset.recap.split('-');
+    if(button.dataset.page!=null)return changeRecapPage(Number(button.dataset.page),action);
     const focusKey=action==='close'?'expand-'+recap.expanded:button.dataset.recap;
     if(action==='reload')return loadWatchlist();
     if(action==='retry'){await syncLeagueState(false,{force:true});return loadCoachRecap('open');}
@@ -5471,12 +5512,9 @@ function bindCoachRecap(root=document){
     if(action==='focus'){recap.focus=group;recap.expanded='';}
     if(action==='expand'){recap.expanded=recap.expanded===group?'':group;recap.focus=group;}
     if(action==='close')recap.expanded='';
-    recap.page=action==='next'?recap.page+1:action==='prev'?Math.max(0,recap.page-1):0;
+    recap.page=0;
     render();
-    // Keep View all in place. Only pagination should return to the list's first row.
-    if(action==='next' || action==='prev')
-      document.querySelector('.rb-recap-list')?.scrollIntoView({block:'start'});
-    else document.querySelector('[data-recap="'+focusKey+'"]')?.focus({preventScroll:true});
+    document.querySelector('[data-recap="'+focusKey+'"]')?.focus({preventScroll:true});
   });
 }
 function watchlistCycleKey(){return NZCFLWatchlistScope.key(DB);}

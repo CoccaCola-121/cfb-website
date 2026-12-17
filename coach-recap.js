@@ -232,6 +232,19 @@
         <button type="button" data-activity-reset ${filtering?'':'disabled'}>Reset</button>
       </div><div id="rb-activity-results">${list('watch',true)}</div>`;
     }
+    function pagination(page,last,watch){
+      const link=(action,label,target)=>button(action,label,`data-page="${target}"${page===target?' disabled':''}`);
+      const current=watch?
+        `<input type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" data-page-count="${last+1}"
+          aria-label="Watchlist activity page, 1 to ${last+1}" value="${page+1}">`:page+1;
+      return `<div class="rb-recap-pages" role="group" aria-label="Page navigation">
+        ${watch?link('first','First',0):''}
+        ${link('prev','Previous',Math.max(0,page-1))}
+        <span>${current} / ${last+1}</span>
+        ${link('next','Next',Math.min(last,page+1))}
+        ${watch?link('last','Last',last):''}
+      </div>`;
+    }
     function list(group,all){
       const fullWatch=group==='watch' && all;
       const matches=fullWatch?filterWatch(events,state,brand,kinds,query):null;
@@ -243,7 +256,7 @@
       if(group==='watch' && !watchReady)return '<p class="rb-recap-empty">'+(watchError?'Watchlist unavailable. '+button('reload','Retry'):'Waiting for your watchlist.')+'</p>';
       if(fullWatch && !data.length && filtering)return '<p class="rb-recap-empty" role="status">No matching activity. Try another player, school or activity type.</p>';
       if(!data.length)return `<p class="rb-recap-empty">${group==='watch' && !watchlist.length?'Flag recruits to follow their offers and decisions.':empty[group]}</p>`;
-      const controls=all && last?`<div class="rb-recap-pages">${button('prev','Previous',page?'':'disabled')}<span>${page+1} / ${last+1}</span>${button('next','Next',page<last?'':'disabled')}</div>`:'';
+      const controls=all && last?pagination(page,last,fullWatch):'';
       const note=fullWatch && (filtering || data.length<matches.length)?
         `<div class="rb-recap-note" role="status">${matches.length}${filtering?' of '+events.length:''} ${events.length===1?'update':'updates'}${data.length<matches.length?' in '+data.length+(data.length===1?' entry':' entries'):''}</div>`:'';
       return note+data.slice(start,start+size).map(r=>r.items?watchBundle(r,all):row(r,group)).join('')+controls;
