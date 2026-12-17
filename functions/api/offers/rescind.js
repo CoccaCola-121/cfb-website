@@ -14,6 +14,7 @@ export async function onRequestPost({request,env,waitUntil}){
    const state=await readLeagueState(env);
    if(!state || body.classKey!==classKey(state))return json({ok:false,error:'The recruiting class changed. Refresh first.'},{status:409});
    let count=0;const skippedCommitted=new Set();
+   const rescindedAt=Date.now();
    for(const item of body.offers){
     const p=state.prospects?.[item.prospectId];
     const offer=(state.offersByProspect?.[item.prospectId] || []).find(o=>o.id===item.offerId && teamKey(o.team)===teamKey(user.team));
@@ -25,7 +26,7 @@ export async function onRequestPost({request,env,waitUntil}){
      skippedCommitted.add(item.prospectId);continue;
     }
     if(offer.rescinded)continue;
-    offer.rescinded=true;offer.rescindedAt=Date.now();offer.rescindReason=mass?'Mass rescind':'Rescinded by coach';count++;
+    offer.rescinded=true;offer.rescindedAt=rescindedAt;offer.rescindReason=mass?'Mass rescind':'Rescinded by coach';count++;
    }
    if(!count)return json({ok:true,state,count:0,skippedCommitted:skippedCommitted.size});
    const saved=await writeLeagueState(env,state);

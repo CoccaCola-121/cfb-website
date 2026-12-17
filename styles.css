@@ -1001,7 +1001,8 @@ html { scrollbar-gutter: stable; }
 .rb-recap-head { margin:0 0 12px; flex-wrap:wrap; row-gap:4px; }
 .rb-recap .rb-recap-title { display:flex; gap:10px; align-items:center; color:var(--chalk); font:500 21px/1.25 'Oswald',sans-serif; text-transform:uppercase; letter-spacing:.015em; }
 .rb-recap-caret { height:8px; width:8px; margin:0 3px 4px; border-right:2px solid var(--accent-hover); border-bottom:2px solid var(--accent-hover); transform:rotate(45deg); }
-.rb-recap-title[aria-expanded=false] .rb-recap-caret { transform:rotate(-45deg); margin-bottom:0; }
+.rb-recap [aria-expanded=false] .rb-recap-caret { transform:rotate(-45deg); margin-bottom:0; }
+.rb-recap-caret { flex:none; }
 .rb-recap-period, .rb-recap-pages { color:var(--slate); font-size:12px; }
 .rb-recap-controls { margin-left:auto; }
 .rb-recap-controls button { border-bottom:1px solid var(--hairline); }
@@ -1023,12 +1024,12 @@ html { scrollbar-gutter: stable; }
 .rb-recap-label > .rb-recap-stars { color:#efc55c; font-size:12px; letter-spacing:1px; }
 .rb-recap-label > :last-child { margin-left:auto; }
 .rb-recap-label > span:last-child { font:500 14px 'IBM Plex Mono',monospace; color:var(--slate); }
-.rb-recap-row { display:flex; gap:11px; align-items:center; padding:12px 16px; text-decoration:none; color:var(--chalk); min-width:0; min-height:63px; }
-.rb-recap-row + .rb-recap-row { border-top:1px solid rgba(255,255,255,.065); }
+.rb-recap .rb-recap-row { display:flex; gap:11px; align-items:center; padding:12px 16px; text-decoration:none; color:var(--chalk); min-width:0; min-height:63px; }
+.rb-recap :is(.rb-recap-row,.rb-recap-bundle) + :is(.rb-recap-row,.rb-recap-bundle) { border-top:1px solid rgba(255,255,255,.065); }
 .rb-recap-row:hover { background:var(--panel-alt); }
 .rb-recap-row:focus-visible { outline-offset:-3px; }
 .rb-recap-icon { display:grid; place-items:center; width:39px; height:34px; flex:none; color:#f8f8f9; font:500 12px 'Oswald',sans-serif; background:linear-gradient(120deg,color-mix(in srgb,var(--school) 60%,#191a1d),#25272b); border:1px solid #ffffff26; border-radius:6px; }
-.rb-recap-wins .rb-recap-icon { background:var(--panel-alt); color:var(--slate); font-family:'IBM Plex Mono',monospace; }
+.rb-recap-wins .rb-recap-icon, .rb-recap-rules .rb-recap-icon { background:var(--panel-alt); color:var(--slate); font-family:'IBM Plex Mono',monospace; }
 .rb-recap-player { flex:1 1 auto; min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; font-size:13px; line-height:1.35; }
 .rb-recap-player small { font-size:12px; color:#b7babe; }
 .rb-recap-row time { font-size:10px; line-height:1.5; color:var(--slate); text-align:right; flex:0 0 56px; }
@@ -1036,6 +1037,21 @@ html { scrollbar-gutter: stable; }
 .rb-recap-empty, .rb-recap-error { font-size:13px; padding:20px 16px; margin:0; color:var(--slate); }
 .rb-recap-list { margin-top:12px; scroll-margin-top:80px; }
 .rb-recap-list time { flex-basis:auto; }
+.rb-recap-row.rb-recap-own-star { background:linear-gradient(100deg,#efc55c20,transparent); box-shadow:inset 3px 0 #efc55c; }
+.rb-recap-own-star .rb-recap-player :is(strong,b) { color:#ffda7f; }
+.rb-recap-own-star:hover { background-color:#efc55c0c; }
+.rb-recap .rb-recap-review { margin-left:auto; color:#f3ca70; font-size:12px; }
+.rb-recap-review + .rb-recap-controls { margin-left:0; }
+.rb-recap.rb-recap-rules { border:1px solid var(--hairline); background:var(--panel); border-radius:8px; overflow:hidden; margin:0 0 16px; }
+.rb-recap .rb-recap-rule-toggle { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; width:100%; padding:14px 16px; color:#f3ca70; font-size:14px; background:#efc55c08; }
+.rb-recap-rule-toggle .rb-recap-period { margin-left:auto; }
+.rb-recap-rule-toggle + .rb-recap-bundle { border-top:1px solid var(--hairline); }
+.rb-recap-bundle .rb-recap-row { width:100%; text-align:left; font-weight:400; color:var(--chalk); }
+.rb-recap-bundle .rb-recap-caret { color:var(--slate); }
+.rb-recap-bundle .rb-recap-player { flex:1 1 0; }
+.rb-recap-children { max-height:min(46vh,360px); overflow:auto; background:var(--ink); border-top:1px solid var(--hairline); }
+.rb-recap-children .rb-recap-row { min-height:52px; padding-block:9px; }
+.rb-recap-note { padding:8px 16px; font-size:12px; color:var(--slate); border-bottom:1px solid var(--hairline); }
 .rb-recap-pages { justify-content:center; gap:20px; padding:8px; border-top:1px solid var(--hairline); }
 .rb-recap-pages button { color:var(--chalk); }
 .rb-recap-tabs { display:none; }
@@ -1055,11 +1071,13 @@ html { scrollbar-gutter: stable; }
 }
 @media(max-width:600px){
   .rb-recap-head { gap:0 8px; margin-bottom:10px; }
+  .rb-recap .rb-recap-review { order:1; flex-basis:100%; text-align:left; min-height:36px; }
+  .rb-recap-review + .rb-recap-controls { margin-left:auto; }
   .rb-recap .rb-recap-title { flex-basis:100%; font-size:18px; }
   .rb-recap-controls button { min-height:36px; }
   .rb-recap-period { font-size:11px; }
   .rb-recap-tabs button { font-size:12px; }
-  .rb-recap-row { padding:11px 12px; gap:9px; }
+  .rb-recap .rb-recap-row { padding:11px 12px; gap:9px; }
   .rb-recap-list time { flex-basis:56px; }
   .rb-recap-hero { min-height:86px; }
   .rb-recap-score { font-size:48px; }

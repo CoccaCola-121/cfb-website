@@ -101,3 +101,56 @@ test('watchlist shows only flagged players, reconstructs upgrades without duplic
   assert.deepEqual(recap.collect(state,'Alpha',[],null).watch,[]);
   assert.deepEqual(recap.collect(state,'Alpha',['e'],{at:400,commits:{}}).watch,[]);
 });
+
+test('watchlist groups team batches before recruit updates and keeps every event exactly once',()=>{
+  const events=[
+    {kind:'rescind',id:'a',team:'Alpha',at:9005,mass:true},
+    {kind:'rescind',id:'b',team:'Beta',at:9005,mass:true},
+    {kind:'rescind',id:'c',team:'ALPHA',at:9002,mass:true},
+    {kind:'commit',id:'b',team:'Gamma',at:8000},
+    {kind:'upgrade',id:'b',team:'Beta',at:7000},
+    {kind:'offer',id:'b',team:'Beta',at:6200},
+    {kind:'rescind',id:'d',team:'Alpha',at:5000,mass:true},
+    {kind:'offer',id:'a',team:'Gamma',at:4100,request:'bulk'},
+    {kind:'offer',id:'b',team:'Gamma',at:4000,request:'bulk'},
+    {kind:'rescind',id:'e',team:'Gamma',at:3000},
+    {kind:'rescind',id:'f',team:'Gamma',at:3000}
+  ];
+  const grouped=recap.groupWatch(events);
+  assert.deepEqual(grouped.map(r=>r.group || r.kind),['school','player','commit','rescind','school','school']);
+  assert.deepEqual(grouped[0].items.map(r=>r.id),['a','c']);
+  assert.deepEqual(grouped[1].items.map(r=>r.kind),['rescind','upgrade','offer']);
+  assert.deepEqual(grouped.flatMap(r=>r.items || [r]).sort((a,b)=>events.indexOf(a)-events.indexOf(b)),events);
+});
+
+test('watchlist groups only the visible part of a batch and handles large classes',()=>{
+  const state=board();
+  for(const id of ['a','b','c','d']){
+    state.offersByProspect[id]=[{team:'Beta',createdAt:1,text:'Scholarship',rescinded:true,
+      rescindReason:'Mass rescind',rescindedAt:id==='d'?100:101}];
+  }
+  const watch=recap.collect(state,'Alpha',['a','c','d'],{at:100,commits:{a:'alpha',c:'alpha',d:'alpha'}}).watch;
+  assert.deepEqual(recap.groupWatch(watch)[0].items.map(e=>e.id),['a','c']);
+  const many=Array.from({length:1153},(_,i)=>({id:'r'+i,team:'School',kind:'rescind',mass:true,at:70}));
+  assert.equal(recap.groupWatch(many).length,1);
+  assert.equal(recap.groupWatch(many)[0].items.length,1153);
+});
+
+test('conditional history includes personal withdrawals by rule and time, independent of flags and current rules',()=>{
+  const state=board();
+  state.conditionalRescinds=[{id:'known',team:'Alpha',name:'Receiver limit'},{id:'unused',team:'Alpha',lastTriggeredAt:502}];
+  const base={team:'Alpha',text:'Scholarship',rescinded:true,conditionalRescindRuleId:'known'};
+  state.offersByProspect={
+    a:[{...base,rescindedAt:300},{...base,team:'Beta',rescindedAt:600}],
+    b:[{...base,rescindedAt:200},{...base,rescinded:false,rescindedAt:900}],
+    c:[{...base,rescindedAt:400},{...base,conditionalRescindRuleId:'',rescindReason:'Mass rescind',rescindedAt:401}],
+    d:[{team:'ALPHA',text:'Walk-On',rescinded:true,rescindedAt:500,rescindReason:'Conditional rescind: Previous rule'}]
+  };
+  const current=recap.conditionalActivity(state,'Alpha',{at:200});
+  assert.equal(current.count,3);
+  assert.deepEqual(current.rules.map(r=>r.name),['Previous rule','Receiver limit']);
+  assert.deepEqual(current.rules[1].items.map(r=>r.id),['c','a']);
+  assert.equal(current.rules[0].items[0].action,'Walk-on withdrawn');
+  assert.equal(recap.conditionalActivity(state,'Alpha',null).count,4);
+  assert.equal(recap.conditionalActivity(state,'Alpha',{at:500}).count,0);
+});

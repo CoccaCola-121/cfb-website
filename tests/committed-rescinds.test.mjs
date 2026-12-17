@@ -40,6 +40,15 @@ test('mass rescinds skip commitments to any team, preserve their offers, and ret
  assert.equal(retry.state.updatedAt,data.state.updatedAt);
 });
 
+test('a mass rescind has one timestamp across all affected offers',async t=>{
+ const f=await fixture(t);
+ const result=await (await f.request(rescind,f.body(['r2','r3']))).json();
+ assert.equal(result.count,2);
+ const {r2,r3}=result.state.offersByProspect;
+ assert.ok(r2[0].rescindedAt);
+ assert.equal(r2[0].rescindedAt,r3[0].rescindedAt);
+});
+
 test('single rescinds reject commits, one-item mass rescinds skip them, and ownership/class checks remain enforced',async t=>{
  const f=await fixture(t);
  assert.equal((await f.request(rescind,f.body(['r104']))).status,409);

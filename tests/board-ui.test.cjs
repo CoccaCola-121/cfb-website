@@ -119,6 +119,32 @@ test('recap links to recruits on the board and is hidden after an account change
   assert.doesNotMatch(elements['rb-app'].innerHTML,/Recruiting recap/);
 });
 
+test('recap highlights only home five-stars, keeps three cards and routes recent rule details to My Offers',()=>{
+  const {app,elements}=harness();
+  app.setReady();
+  app.UI.view='feed';
+  app.DB.prospects.r2.commitTeam='Michigan State';
+  app.DB.offersByProspect.r3=[{id:'o3',team:'Michigan State',text:'Scholarship',rescinded:true,
+    rescindedAt:202,conditionalRescindRuleId:'rule',rescindReason:'Conditional rescind: WR <limit>'}];
+  app.syncWatchlistScope();app.UI.watchlistLoaded=true;
+  const recap=app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,baseline:{at:200,commits:{}}};
+  app.render();
+  const board=elements['rb-app'].innerHTML;
+  assert.equal((board.match(/class="rb-recap-card /g) || []).length,3);
+  assert.equal((board.match(/rb-recap-own-star/g) || []).length,2);
+  assert.match(board,/rb-recap-own-star" data-open-prospect="r2"/);
+  assert.doesNotMatch(board,/rb-recap-own-star" data-open-prospect="r1"/);
+  assert.match(board,/★ Your team/);
+  assert.match(board,/1 conditional rescind/);
+  recap.rulesOpen=true;app.UI.myOffersFilter='active';
+  const offers=app.renderMyOffers();
+  assert.match(offers,/WR &lt;limit&gt;/);
+  assert.doesNotMatch(offers,/WR <limit>/);
+  assert.match(offers,/Since last sign-in/);
+  recap.baseline.at=202;
+  assert.doesNotMatch(app.renderMyOffers(),/rb-recap-rules/);
+});
+
 test('View all opens and closes inline without moving the board, while pagination returns to the list',async()=>{
   const {app,context}=harness();
   app.setReady();

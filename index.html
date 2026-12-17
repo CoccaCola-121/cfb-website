@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=20261217" onerror="this.onerror=null;this.href='/styles.css?v=20261217-retry'">
+<link rel="stylesheet" href="/styles.css?v=recap-groups" onerror="this.onerror=null;this.href='/styles.css?v=recap-groups-retry'">
 <style>
 /* Match quick scholarship and walk-on button typography exactly. */
 .rb-quick-offer-btn { font-family:Inter,sans-serif; font-size:14px; font-weight:600; line-height:normal; }
@@ -122,7 +122,7 @@
 <script src="/visit-rules.js" onerror="this.onerror=null;this.src='/visit-rules.js?retry=1'"></script>
 <script src="/hs-pitch-library.js" onerror="this.onerror=null;this.src='/hs-pitch-library.js?retry=1'"></script>
 <script src="/archive-season.js" onerror="this.onerror=null;this.src='/archive-season.js?retry=1'"></script>
-<script src="/coach-recap.js" onerror="this.onerror=null;this.src='/coach-recap.js?retry=1'"></script>
+<script src="/coach-recap.js?v=groups" onerror="this.onerror=null;this.src='/coach-recap.js?v=groups&retry=1'"></script>
 <script src="/pitch-checker.js" onerror="this.onerror=null;this.src='/pitch-checker.js?retry=1'"></script>
 <script>
 (function(){
@@ -4855,6 +4855,7 @@ function renderMyOffers(){
   const autoPreview=currentOfferAutoPreview();
   const filterKey = positionFilterKey('offers', SESSION.team);
   let html = '<div class="rb-cpr-board-heading rb-my-offers-heading"><div><div class="rb-h" style="font-size:20px;margin-bottom:4px;">My Offers</div><div class="rb-my-offers-subtitle">'+rows.length+' offer'+(rows.length===1?'':'s')+' from '+escapeHtml(SESSION.team)+'.</div></div><div class="rb-card rb-cpr-submit-wrap"><button type="button" class="rb-btn rb-jump-rescind" id="rb-jump-rescind">Jump to Rescind Center</button></div></div>';
+  html+=renderCoachRecap(false,true);
   html += '<div class="rb-segmented" role="group" aria-label="My offer status" style="margin-bottom:16px;">'+[['inactive','Inactive','Rescinded offers or committed players'],['all','All','All your offers'],['active','Active','Uncommitted players with a non-rescinded offer']].map(([value,label,hint])=>'<button type="button" data-my-offers-filter="'+value+'" aria-pressed="'+(offerFilter===value)+'" title="'+hint+'">'+label+'</button>').join('')+'</div>';
   html += renderScholarshipTemplateEditor();
   html += renderHSPitchEditor();
@@ -5285,15 +5286,15 @@ async function loadCoachRecap(action){
   }catch(error){recap.error=error.message;}
   finally{
     recap.busy=false;
-    if(recap===UI.coachRecap && recap.scope===recapScope() && ['feed','watchlist'].includes(UI.view))renderAfterWatchlist();
+    if(recap===UI.coachRecap && recap.scope===recapScope() && ['feed','watchlist','myoffers'].includes(UI.view))renderAfterWatchlist();
   }
 }
-function renderCoachRecap(watchOnly){
+function renderCoachRecap(watchOnly,offersOnly=false){
   const recap=UI.coachRecap;
   if(!SESSION?.team || !recap || recap.scope!==recapScope())return '';
   if(!recap.version)return recap.error?'<div class="rb-recap-error" role="alert">'+escapeHtml(recap.error)+' <button class="rb-btn" data-recap="retry">Retry</button></div>':'';
   return NZCFLCoachRecap.render({state:DB,team:SESSION.team,watchlist:UI.watchlistIds,watchReady:UI.watchlistLoaded,watchError:UI.watchlistError,
-    recap:{...recap,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,escape:escapeHtml,brand:getTeamBranding});
+    recap:{...recap,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,offersOnly,escape:escapeHtml,brand:getTeamBranding});
 }
 function bindCoachRecap(){
   document.querySelectorAll('[data-recap]').forEach(button=>button.onclick=async()=>{
@@ -5304,11 +5305,25 @@ function bindCoachRecap(){
     if(action==='reload')return loadWatchlist();
     if(action==='retry'){await syncLeagueState(false,{force:true});return loadCoachRecap('open');}
     if(action==='seen'){button.disabled=true;return loadCoachRecap('seen');}
+    if(action==='review'){
+      recap.rulesOpen=true;
+      navigateTo('myoffers');
+      document.querySelector('[data-recap="rules"]')?.focus();
+      return;
+    }
+    if(action==='rules')recap.rulesOpen=!recap.rulesOpen;
+    if(action==='bundle'){
+      const open=recap.openGroups ||= new Set(), key=button.dataset.bundle;
+      if(open.has(key))open.delete(key);else open.add(key);
+      render();
+      Array.from(document.querySelectorAll('[data-bundle]')).find(el=>el.dataset.bundle===key)?.focus({preventScroll:true});
+      return;
+    }
     if(action==='toggle'){
       const field=UI.view==='watchlist'?'watchCollapsed':'collapsed';
       recap[field]=!recap[field];
     }
-    if(action==='period')recap.full=!recap.full;
+    if(action==='period'){recap.full=!recap.full;recap.openGroups?.clear();}
     if(action==='focus'){recap.focus=group;recap.expanded='';}
     if(action==='expand'){recap.expanded=recap.expanded===group?'':group;recap.focus=group;}
     if(action==='close')recap.expanded='';
