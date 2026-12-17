@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css" onerror="this.onerror=null;this.href='styles.css'">
+<link rel="stylesheet" href="/styles.css?v=20261217" onerror="this.onerror=null;this.href='/styles.css?v=20261217-retry'">
 <style>
 /* Match quick scholarship and walk-on button typography exactly. */
 .rb-quick-offer-btn { font-family:Inter,sans-serif; font-size:14px; font-weight:600; line-height:normal; }
@@ -5270,6 +5270,7 @@ function bindCoachRecap(){
     const recap=UI.coachRecap;
     if(!recap || recap.scope!==recapScope() || recap.busy)return;
     const [action,group]=button.dataset.recap.split('-');
+    const focusKey=action==='close'?'expand-'+recap.expanded:button.dataset.recap;
     if(action==='reload')return loadWatchlist();
     if(action==='retry'){await syncLeagueState(false,{force:true});return loadCoachRecap('open');}
     if(action==='seen'){button.disabled=true;return loadCoachRecap('seen');}
@@ -5283,9 +5284,10 @@ function bindCoachRecap(){
     if(action==='close')recap.expanded='';
     recap.page=action==='next'?recap.page+1:action==='prev'?Math.max(0,recap.page-1):0;
     render();
-    if(action==='next' || action==='prev' || (action==='expand' && recap.expanded))
+    // Keep View all in place. Only pagination should return to the list's first row.
+    if(action==='next' || action==='prev')
       document.querySelector('.rb-recap-list')?.scrollIntoView({block:'start'});
-    else document.querySelector('[data-recap="'+button.dataset.recap+'"]')?.focus({preventScroll:true});
+    else document.querySelector('[data-recap="'+focusKey+'"]')?.focus({preventScroll:true});
   });
 }
 function watchlistCycleKey(){return NZCFLWatchlistScope.key(DB);}

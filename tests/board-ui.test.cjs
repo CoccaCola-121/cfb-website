@@ -119,6 +119,33 @@ test('recap links to recruits on the board and is hidden after an account change
   assert.doesNotMatch(elements['rb-app'].innerHTML,/Recruiting recap/);
 });
 
+test('View all opens and closes inline without moving the board, while pagination returns to the list',async()=>{
+  const {app,context}=harness();
+  app.setReady();
+  app.UI.view='feed';
+  app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,baseline:null,page:0};
+  const buttons=['expand-watch','close','next'].map(recap=>({
+    dataset:{recap},focus(options){assert.equal(options.preventScroll,true);}
+  }));
+  const doc=context.document, queryAll=doc.querySelectorAll;
+  let listScrolls=0;
+  doc.querySelectorAll=selector=>selector==='[data-recap]'?buttons:queryAll(selector);
+  doc.querySelector=selector=>selector==='.rb-recap-list'?{scrollIntoView(){listScrolls++;}}:
+    buttons.find(b=>selector==='[data-recap="'+b.dataset.recap+'"]') || null;
+  context.window.scrollY=116;
+  context.window.scrollTo=position=>{context.window.scrollY=position.top;};
+  app.render();
+  await buttons[0].onclick();
+  assert.equal(app.UI.coachRecap.expanded,'watch');
+  await buttons[1].onclick();
+  assert.equal(app.UI.coachRecap.expanded,'');
+  assert.equal(context.window.scrollY,116);
+  assert.equal(listScrolls,0);
+  await buttons[0].onclick();
+  await buttons[2].onclick();
+  assert.equal(listScrolls,1);
+});
+
 test('pitch check updates the warning without rewriting a draft or disabling posting',()=>{
   const {app,elements}=harness();
   app.UI.submitTargetId='r2';
