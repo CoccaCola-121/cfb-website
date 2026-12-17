@@ -26,18 +26,17 @@ export async function onRequestPost({request,env,waitUntil}){
    const board=new Set((state.threads || []).flatMap(t=>t.prospectIds || []));
    const fullWalkons=(globalThis.NZCFLWalkonLimit.counts(state)[String(user.team).toLowerCase().replace(/[^a-z0-9]/g,'')] || 0)>=15;
    const key=teamKey(user.team);
-   const limits=state.recruitingLimits?.[key] && globalThis.NZCFLRecruitingLimits.tracker(state,{team:user.team,active:true});
+   const limits=state.recruitingLimits?.[key] && globalThis.NZCFLRecruitingLimits.tracker(state,user.team);
    let submitted=0,skipped=0;
    for(const item of body.players){
     const p=state.prospects?.[item.id],offers=state.offersByProspect?.[item.id] || [];
     if(!p || !board.has(item.id) || p.commitTeam || removedPlayer(state,p) || p.offerMode==='pitch' || leaders[p.position]?.rank===p.rank || offers.some(own)){skipped++;continue;}
     const type=globalThis.NZCFLCprRules.scholarshipRecruit(p,offers)?'scholarship':'walkon';
     // Don't silently change a reviewed walk-on into a scholarship offer, or vice versa.
-    if(type!==item.type || type==='walkon' && fullWalkons || limits?.offerError(key,p.position,type)){skipped++;continue;}
+    if(type!==item.type || type==='walkon' && fullWalkons || limits?.commitCap(key,p.position,type)){skipped++;continue;}
     const templateOffer=type==='scholarship' && body.template ? globalThis.NZCFLScholarshipTemplate.build(user.team,p,body.template,item.promiseChoices || []):null;
     const offer={id:'o_'+user.discordId+'_'+body.requestId+'_'+item.id,requestId:body.requestId,team:user.team,coach:user.displayName || user.username || '',text:templateOffer?templateOffer.text:user.team+' offers '+p.position+' '+p.name+'\n\n'+(type==='scholarship'?'Scholarship':'Walk-On'),offerType:type,templatePromises:!!templateOffer,visits:{},promises:templateOffer?templateOffer.promises:[],createdAt:receivedAt};
     state.offersByProspect[item.id]=[...offers,offer];submitted++;
-    limits?.addOffer(key,type);
    }
    if(!submitted)return json({ok:true,state,submitted:0,skipped});
    const saved=await writeLeagueState(env,state);

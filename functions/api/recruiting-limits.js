@@ -13,15 +13,15 @@ export async function onRequestPost({request,env,waitUntil}){
   const body = await request.json().catch(()=>null);
   if(!body || !Number.isSafeInteger(body.version)) return fail('Invalid limit request.');
   const key = teamKey(user.team), limits = globalThis.NZCFLRecruitingLimits;
-  if(teamKey(body.team)!==key) return fail('Your team changed. Refresh before saving limits.',409);
+  if(teamKey(body.team)!==key) return fail('Your team changed. Refresh before saving caps.',409);
   for(let attempt=0; attempt<16; attempt++){
     try{
       const state = await readLeagueState(env);
-      if(!state || body.classKey !== classKey(state)) return fail('The recruiting class changed. Refresh before saving limits.',409);
+      if(!state || body.classKey !== classKey(state)) return fail('The recruiting class changed. Refresh before saving caps.',409);
       limits.validate(state.recruitingStage,body.values);
       const old = state.recruitingLimits?.[key];
       if(JSON.stringify(old?.values || {}) === JSON.stringify(body.values)) return json({ok:true,state,rescinded:0});
-      if(body.version !== (old?.version || 0)) return fail('Your limits changed in another tab. Reload saved limits before editing.',409);
+      if(body.version !== (old?.version || 0)) return fail('Your caps changed in another tab. Reload saved caps before editing.',409);
       state.recruitingLimits ||= {};
       if(Object.keys(body.values).length){
         state.recruitingLimits[key] = {version:state.updatedAt+1,values:body.values};
@@ -38,9 +38,9 @@ export async function onRequestPost({request,env,waitUntil}){
       queueLeagueBackup(env,saved,waitUntil,{source:'recruiting-limits'});
       return json({ok:true,state:saved,rescinded:targets.length});
     }catch(error){
-      if(error.status!==409) return fail(error.message || 'Could not save limits.',error.status || 400);
+      if(error.status!==409) return fail(error.message || 'Could not save caps.',error.status || 400);
       await new Promise(resolve=>setTimeout(resolve,40+Math.random()*180));
     }
   }
-  return fail('The board is busy. Please retry saving your limits.',409);
+  return fail('The board is busy. Please retry saving your caps.',409);
 }

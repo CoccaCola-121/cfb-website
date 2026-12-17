@@ -698,8 +698,6 @@ html { scrollbar-gutter: stable; }
 .rb-limit-value[data-reached="true"] { color:var(--gold); }
 .rb-limits .rb-limit-value .rb-input { width:3.6em; min-width:0; padding:5px 2px; text-align:center; font-size:16px; }
 .rb-limits .rb-limit-value[data-reached="true"] .rb-input { border-color:var(--gold-dim); }
-.rb-limit-active { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--hairline); }
-.rb-limit-active + p { margin-top:14px; }
 .rb-limit-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .rb-limits #rb-limit-status { color:var(--chalk); margin:10px 0 0; }
 @media(max-width:840px){

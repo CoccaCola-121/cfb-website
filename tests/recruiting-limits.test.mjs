@@ -11,7 +11,6 @@ import {onRequestPost as highSchool} from '../functions/api/offers/high-school.j
 import {onRequestPost as cpr} from '../functions/api/offers/submit.js';
 import {onRequestPost as bulk} from '../functions/api/offers/bulk.js';
 import {onRequestPost as amend} from '../functions/api/offers/amend.js';
-import {onRequestPost as rescind} from '../functions/api/offers/rescind.js';
 import {onRequestPut as boardSave} from '../functions/api/league/state.js';
 import {applyDiscordCommits} from '../functions/api/commits/discord.js';
 
@@ -97,13 +96,13 @@ test('one atomic save previews overlapping caps once and reconfirms after a conc
 
 test('only known scopes and whole limits for the current class are accepted',async t=>{
   const state=board(),{run,read}=await fixture(t,state);
-  for(const values of [null,[],{'RB-total':-1},{'all-total':1.1},{'QB-walkon':16},{'XX-total':1},{'active-total':0},{'active-walkon':'1'},{'QB-scholarship':null}]){
+  for(const values of [null,[],{'RB-total':-1},{'all-total':1.1},{'QB-walkon':16},{'XX-total':1},{'active-total':0},{'active-walkon':1},{'active-scholarship':0},{'QB-scholarship':null}]){
     assert.equal((await run(save,{version:1,values})).status,400);
   }
   assert.equal((await run(save,{classKey:'other class',version:1,values:{'QB-total':1}})).status,409);
   assert.deepEqual(await read(),state);
   assert.throws(()=>limits.validate('transfer',{'active-walkon':1}));
-  limits.validate('transfer',{'all-total':9,'QB-total':1,'active-scholarship':4});
+  limits.validate('transfer',{'all-total':9,'QB-total':1});
 });
 
 test('Discord commits close only the matching type and position, then the combined class total',()=>{
@@ -141,59 +140,52 @@ test('scholarship and walk-on autos fill separately and position caps cascade to
   assert.notEqual(auto.fingerprint(state),signature);
 });
 
-test('active offer caps preserve existing offers and apply to quick offers, upgrades and new board writes',async t=>{
-  const state=board();
-  const scholarship=offer(state,'r501');
-  offer(state,'r502').rescinded=true;
-  offer(state,'r503');state.prospects.r503.commitTeam='Beta';
-  offer(state,'r504','Walk-On','Beta');
+test('retired offer limits do not restrict offers or upgrades and saved commitment caps survive',async t=>{
+  const state=board({'active-scholarship':0,'active-walkon':0,'all-total':1,'QB-total':1});
+  state.recruitingLimits.beta={version:2,values:{'active-scholarship':1}};
+  offer(state,'r501');
   const {run,read}=await fixture(t,state);
-  const saved=await run(save,{version:1,values:{'active-scholarship':1,'active-walkon':1}});
-  assert.equal(saved.status,200);assert.deepEqual(saved.state.offersByProspect,state.offersByProspect);
   const post=(id,quick=false)=>run(highSchool,{requestId:'offer-'+id,prospectId:id,text:'Scholarship',quick});
-  assert.match((await post('r505')).error,/active scholarship/);
+  assert.equal((await post('r505')).status,200);
   const walkon=await post('r504',true);
   assert.equal(walkon.status,200);
-  assert.match((await post('r506',true)).error,/active walk-on/);
-  const upgrade={action:'upgrade',prospectId:'r504',offerId:walkon.offer.id,expectedText:walkon.offer.text};
-  assert.match((await run(amend,upgrade)).error,/active scholarship/);
-  const incoming=await read();
-  incoming.recruitingLimits={};offer(incoming,'r505');
-  const legacy=await run(boardSave,{expectedUpdatedAt:incoming.updatedAt,state:incoming});
-  assert.match(legacy.error,/active scholarship/);
-  assert.equal((await run(rescind,{offers:[{prospectId:'r501',offerId:scholarship.id}]})).status,200);
-  assert.equal((await run(amend,upgrade)).status,200);
   assert.equal((await post('r506',true)).status,200);
-  const lowered=await run(save,{version:saved.state.recruitingLimits.alpha.version,values:{'active-walkon':0}});
-  assert.equal(lowered.rescinded,0);
-  assert(!lowered.state.offersByProspect.r506[0].rescinded);
+  const upgrade={action:'upgrade',prospectId:'r504',offerId:walkon.offer.id,expectedText:walkon.offer.text};
+  assert.equal((await run(amend,upgrade)).status,200);
+  const incoming=await read();
+  assert.deepEqual(incoming.recruitingLimits,{alpha:{version:1,values:{'all-total':1,'QB-total':1}}});
+  assert.deepEqual(incoming.offersByProspect.r501,state.offersByProspect.r501);
+  offer(incoming,'r502');
+  const result=await run(boardSave,{expectedUpdatedAt:incoming.updatedAt,state:incoming});
+  assert.equal(result.status,200,result.error);
+  assert(!Object.values(result.state.offersByProspect).flat().some(o=>o.rescinded));
 });
 
-test('CPR batches respect slots in order and single offers cannot bypass full groups',async t=>{
-  const state=board({'active-scholarship':1,'active-walkon':1,'QB-total':0},'cpr');
+test('CPR batches and single offers can exceed the number of open commitment spots',async t=>{
+  const state=board({'all-scholarship':1,'all-walkon':1,'QB-total':0},'cpr');
   for(const id of ['r505','r506'])state.prospects[id].overall=60;
   const {run}=await fixture(t,state);
   const players=['r501','r503','r504','r505','r506'].map(id=>({id,type:state.prospects[id].overall>50?'scholarship':'walkon'}));
   const result=await run(bulk,{requestId:'cpr-batch',players});
-  assert.equal(result.submitted,2);assert.equal(result.skipped,3);
-  assert.deepEqual(Object.keys(result.state.offersByProspect).filter(id=>result.state.offersByProspect[id].length),['r503','r505']);
+  assert.equal(result.submitted,4);assert.equal(result.skipped,1);
+  assert.deepEqual(Object.keys(result.state.offersByProspect).filter(id=>result.state.offersByProspect[id].length),['r503','r504','r505','r506']);
   const single=(id,text)=>run(cpr,{requestId:'single-'+id,prospectId:id,text});
   assert.match((await single('r501','Walk-On')).error,/QB total/);
-  assert.match((await single('r504','Walk-On')).error,/active walk-on/);
-  assert.match((await single('r506','Scholarship')).error,/active scholarship/);
+  assert.equal((await single('r508','Walk-On')).status,200);
 });
 
-test('a competing offer taking the last slot is rechecked on retry',async t=>{
-  const state=board({'active-walkon':1});
+test('a commitment filling the last spot is rechecked on retry',async t=>{
+  const state=board({'QB-walkon':1});
+  offer(state,'r501','Walk-On');
   const {db,run,read}=await fixture(t,state);
   db.beforeBatch=async()=>{
     db.beforeBatch=null;
     const current=await read();
-    offer(current,'r501','Walk-On');
+    current.prospects.r501.commitTeam='Alpha';
     await writeTransactionalState(db,current,current);
   };
   const result=await run(highSchool,{requestId:'quick-offer',prospectId:'r502',quick:true,text:'Walk-On'});
-  assert.match(result.error,/active walk-on/);
+  assert.match(result.error,/QB walk-on/);
   assert.deepEqual((await read()).offersByProspect.r502,[]);
 });
 

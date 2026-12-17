@@ -2339,11 +2339,12 @@ test('Rescind Center shows current counts and saved caps independently of the of
  assert.match(html,/data-limit="QB-scholarship" data-used="0"/);
  assert.match(html,/data-limit="OL-total" data-used="0"[^>]*value="3"/);
  assert.match(html,/data-limit="all-total" data-used="1"[^>]*value="9"/);
- assert.match(html,/data-limit="active-scholarship" data-used="1"[^>]*value="0"/);
- assert.match(html,/data-limit="active-walkon" data-used="1"/);
+ assert.doesNotMatch(html,/data-limit="active-|active offer limits/i);
+ assert.match(html,/By position and offer type · 3 saved/);
  assert.match(html,/still count toward any matching commitment total/);
  assert.equal(app.applyConditionalRescinds().length,0);
- assert.match(app.addOfferDirect('r3',team,'coach','Scholarship',[],{}).error,/active scholarship/);
+ app.DB.offersByProspect.r3=[];
+ assert.equal(app.addOfferDirect('r3',team,'coach','Scholarship',[],{}).ok,true);
  assert.deepEqual(app.leagueStatePayload().recruitingLimits,app.DB.recruitingLimits);
  app.clearRecruitingBoard();
  assert.equal(Object.keys(app.leagueStatePayload().recruitingLimits).length,0);

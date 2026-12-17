@@ -6,15 +6,12 @@
 
   function fields(stage){
     const result = {};
-    for(const row of ['all', ...positions, 'active']){
+    for(const row of ['all', ...positions]){
       for(const [kind, label] of Object.entries(types)){
-        const active = row === 'active';
-        if(active && kind === 'total') continue;
-        if(stage === 'transfer' && kind !== (active ? 'scholarship' : 'total')) continue;
+        if(stage === 'transfer' && kind !== 'total') continue;
         const id = row + '-' + kind;
-        const scope = row === 'all' ? '' : row === 'active' ? 'active ' : row + ' ';
-        result[id] = {label:scope + label.toLowerCase() + (active ? ' offers' : ' commitments'),
-          max:active ? null : kind === 'walkon' ? 15 : 200};
+        const scope = row === 'all' ? '' : row + ' ';
+        result[id] = {label:scope + label.toLowerCase() + ' commitments', max:kind === 'walkon' ? 15 : 200};
       }
     }
     return result;
@@ -26,8 +23,8 @@
     for(const [id, value] of Object.entries(values)){
       if(!Object.hasOwn(allowed,id)) throw Error('Unknown limit for this recruiting stage.');
       const {label,max} = allowed[id];
-      if(!Number.isSafeInteger(value) || value < 0 || (max !== null && value > max))
-        throw Error('Enter a whole number ' + (max === null ? 'of 0 or more' : 'from 0 to ' + max) + ' for ' + label + '.');
+      if(!Number.isSafeInteger(value) || value < 0 || value > max)
+        throw Error('Enter a whole number from 0 to ' + max + ' for ' + label + '.');
     }
   }
 
@@ -38,7 +35,7 @@
     return [pos + '-' + kind, pos + '-total', 'all-' + kind, 'all-total'];
   }
 
-  function tracker(state, {team, active = false} = {}){
+  function tracker(state, team){
     const limits = state.recruitingLimits || {};
     const usage = new Map();
     if(team) usage.set(auto.key(team), {});
@@ -49,52 +46,36 @@
       const counts = usage.get(key);
       if(counts) for(const id of buckets(position,kind)) counts[id] = (counts[id] || 0) + 1;
     }
-    function addOffer(key, kind){
-      const counts = usage.get(key), id = 'active-' + kind;
-      if(counts) counts[id] = (counts[id] || 0) + 1;
-    }
     if(usage.size) for(const [id,p] of Object.entries(state.prospects || {})){
-      if(p.commitTeam){
-        const key = auto.key(p.commitTeam);
-        if(usage.has(key)) addCommit(key, p.position, auto.commitKind(state,id,p));
-      } else if(active){
-        for(const offer of state.offersByProspect?.[id] || []){
-          if(offer.rescinded) continue;
-          const key = auto.key(offer.team);
-          if(usage.has(key)) addOffer(key, auto.offerKind(state,p,offer));
-        }
-      }
+      if(!p.commitTeam) continue;
+      const key = auto.key(p.commitTeam);
+      if(usage.has(key)) addCommit(key, p.position, auto.commitKind(state,id,p));
     }
-    // When validating an edit or a full board save, the candidate is already
-    // in the count. Check room immediately before that offer or auto-commit.
-    function reached(key, id, included = false){
-      const cap = limits[key]?.values[id];
-      if(cap == null || (usage.get(key)?.[id] || 0) - Number(included) < cap) return '';
-      return definitions[id].label + ' (' + cap + ')';
-    }
+    // Full board saves already include the auto-commit being checked.
     function commitCap(key, position, kind, included = false){
       if(!limits[key]) return '';
       for(const id of buckets(position,kind)){
-        const reason = reached(key,id,included);
-        if(reason) return reason;
+        const cap = limits[key].values[id];
+        if(cap != null && (usage.get(key)?.[id] || 0) - Number(included) >= cap)
+          return definitions[id].label + ' (' + cap + ')';
       }
       return '';
     }
-    function offerError(key, position, kind, included = false){
-      const reason = commitCap(key,position,kind) || reached(key,'active-' + kind,included);
-      return reason ? 'Limit reached for ' + reason + '. Review your limits in the Rescind Center.' : '';
+    function offerError(key, position, kind){
+      const reason = commitCap(key,position,kind);
+      return reason ? 'Cap reached for ' + reason + '. Review your commitment caps in the Rescind Center.' : '';
     }
-    return {usage, addCommit, addOffer, commitCap, offerError};
+    return {usage, addCommit, commitCap, offerError};
   }
 
-  function offerError(state, p, offer, included = false){
+  function offerError(state, p, offer){
     const key = auto.key(offer.team);
     if(!p || !state.recruitingLimits?.[key]) return '';
-    return tracker(state,{team:offer.team,active:true}).offerError(key,p.position,auto.offerKind(state,p,offer),included);
+    return tracker(state,offer.team).offerError(key,p.position,auto.offerKind(state,p,offer));
   }
 
   function targets(state, team){
-    const limits = tracker(state,{team}), result = [];
+    const limits = tracker(state,team), result = [];
     if(!limits.usage.size) return result;
     for(const [id,offers] of Object.entries(state.offersByProspect || {})){
       const p = state.prospects?.[id];

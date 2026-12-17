@@ -74,6 +74,14 @@ export async function readLeagueState(env) {
       state=await readTransactionalState(env.LEAGUE_DB);
     }
   } else state=(await env.AUTH_KV.get(STATE_KEY,'json')) || null;
+  // Retire saved offer limits without changing any commitment caps or offers.
+  for(const [team,record] of Object.entries(state?.recruitingLimits || {})){
+    const values=record.values;
+    if(values['active-scholarship']==null && values['active-walkon']==null)continue;
+    delete values['active-scholarship'];
+    delete values['active-walkon'];
+    if(!Object.keys(values).length)delete state.recruitingLimits[team];
+  }
   return state ? globalThis.NZCFLTransferRules.cleanCommitOverrides(state) : null;
 }
 

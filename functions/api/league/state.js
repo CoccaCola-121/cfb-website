@@ -79,7 +79,7 @@ export async function onRequestPut({ request, env, waitUntil }) {
   if (capacityError) return json({ok:false,error:capacityError},{status:400});
   const scheduleError = globalThis.NZCFLOfferWindow.validate(incoming.offerSchedule);
   if (scheduleError) return json({ok:false,error:scheduleError},{status:400});
-  const limits=incoming.recruitingLimits && globalThis.NZCFLRecruitingLimits.tracker(incoming,{active:true});
+  const limits=incoming.recruitingLimits && globalThis.NZCFLRecruitingLimits.tracker(incoming);
   // Older commissioner tabs can submit auto awards without simulating personal
   // caps. Reject the whole batch, while keeping manual and imported commits intact.
   if(limits)for(const [pid,override] of Object.entries(incoming.manualCommitOverrides || {})){
@@ -104,7 +104,7 @@ export async function onRequestPut({ request, env, waitUntil }) {
       if(limits && prospect && !prospect.commitTeam && !offer.rescinded && (!old || old.text!==offer.text)){
         const type=globalThis.NZCFLAutoCommits.offerKind(incoming,prospect,offer);
         if(!old || type!==globalThis.NZCFLAutoCommits.offerKind(incoming,prospect,old)){
-          const error=limits.offerError(globalThis.NZCFLAutoCommits.key(offer.team),prospect.position,type,true);
+          const error=limits.offerError(globalThis.NZCFLAutoCommits.key(offer.team),prospect.position,type);
           if(error)return json({ok:false,error},{status:400});
         }
       }
