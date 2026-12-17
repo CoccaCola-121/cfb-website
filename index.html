@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=field" onerror="this.onerror=null;this.href='/styles.css?v=field-retry'">
+<link rel="stylesheet" href="/styles.css?v=masthead" onerror="this.onerror=null;this.href='/styles.css?v=masthead-retry'">
 </head>
 <body>
 
@@ -613,7 +613,7 @@ function renderTeamLogo(brand){
   const size = (arguments.length > 1 ? Number(arguments[1]) : 22) + 6;
   // Fit the entire image box inside the circle, including square logo corners.
   const imgSize = brand.logoUrl === '/nzcfl-free-agent.png' ? Math.floor((size - 2) * 0.9) : Math.floor((size - 2) / Math.SQRT2);
-  return '<span class="rb-team-emblem" data-initials="' + escapeHtml((brand.abbrev || brand.region || '').slice(0,4)) + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(226,230,239,0.18);border:1px solid rgba(226,230,239,0.24);flex:0 0 auto;"><img loading="lazy" decoding="async" onerror="this.remove()" src="' + escapeHtml(brand.logoUrl) + '" alt="" style="width:' + imgSize + 'px;height:' + imgSize + 'px;object-fit:contain;display:block;' + (brand.logoUrl === '/nzcfl-free-agent.png' ? 'transform:translateY(1px);' : '') + '" /></span>';
+  return '<span class="rb-team-emblem" data-initials="' + escapeHtml((brand.abbrev || brand.region || '').slice(0,4)) + '" style="width:' + size + 'px;height:' + size + 'px;"><img loading="lazy" decoding="async" onerror="this.remove()" src="' + escapeHtml(brand.logoUrl) + '" alt="" style="width:' + imgSize + 'px;height:' + imgSize + 'px;object-fit:contain;display:block;' + (brand.logoUrl === '/nzcfl-free-agent.png' ? 'transform:translateY(1px);' : '') + '" /></span>';
 }
 
 function renderLegacySchoolLine(legacySchool, extraStyle){
@@ -646,8 +646,10 @@ function renderCommittedTag(teamName, clickable, returnContext){
 
 function renderTeamCoachBadge(teamName){
   const brand = getTeamBranding(teamName);
-  if (!brand) return '<strong class="rb-nav-team" style="color:var(--chalk);">' + escapeHtml(teamName) + '</strong>';
-  return '<span class="rb-nav-team">' + renderTeamLogo(brand, 28) + '<strong style="color:var(--chalk);line-height:1;"><span class="rb-desktop-only">' + escapeHtml(teamName) + '</span><span class="rb-mobile-only">' + escapeHtml(brand.abbrev || teamName) + '</span></strong></span>';
+  const name = escapeHtml(teamName);
+  return '<span class="rb-nav-team" style="--school:' + teamBorderColor(brand) + '" title="' + name + '">' +
+    renderTeamLogo(brand, 24) + '<strong class="rb-h"><span class="rb-desktop-only">' + name + '</span>' +
+    '<span class="rb-mobile-only">' + escapeHtml(brand?.abbrev || teamName) + '</span></strong></span>';
 }
 
 function recruitNumber(p){ return recruitingStage() !== 'hs' ? '' : '#' + escapeHtml(p.rank || '?'); }
@@ -3727,7 +3729,10 @@ function renderNav(){
   if (canViewSettings()) items.push(['setup', 'Settings'], ['modlog', 'Mod Log']);
   let html = '<header class="rb-nav-shell"><div class="rb-nav-top">' +
     '<button type="button" class="rb-nav-brand" data-nav="feed" aria-label="RecruitHQ prospect board">' + renderBrand() + '</button>' +
-    '<div class="rb-nav-session">' + renderTeamCoachBadge(SESSION.team) + '<span class="rb-session-divider" aria-hidden="true"></span><a href="#" id="rb-logout">Log out</a></div>' +
+    '<div class="rb-nav-session">' + renderTeamCoachBadge(SESSION.team) +
+    '<button type="button" class="rb-nav-logout" id="rb-logout" aria-label="Log out" title="Log out">' +
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9"/></svg>' +
+    '<span>Log out</span></button></div>' +
     '</div><nav id="rb-main-nav" class="rb-nav-actions" aria-label="Main navigation">';
   items.forEach(function(item){
     html += '<button type="button" class="rb-nav-link" data-nav="' + item[0] + '"' + (activeView === item[0] ? ' aria-current="page"' : '') + '>' + (item[0] === 'watchlist' || item[0] === 'myoffers' || item[0] === 'mycommits' ? '<span class="rb-desktop-only">' + item[1] + '</span><span class="rb-mobile-only">' + item[1].replace('My ', '') + '</span>' : item[1]) + '</button>';
@@ -4472,10 +4477,12 @@ function visitLineForOffer(row){
   const visits = normalizeVisits(row.offer.visits);
   const labels = [];
   if (visits.coach) labels.push('Coach');
-  if (visits.campus) labels.push('Campus' + (visits.campusLabel ? ': ' + visits.campusLabel : ''));
-  return '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid var(--hairline);padding:8px 0;font-size:13px;">' +
-    '<span><span class="rb-rank">' + recruitNumber(p) + '</span> <span title="' + escapeHtml(p.name || '') + '">' + renderRecruitName(p.name || 'Unknown prospect', 24) + '</span> <span class="rb-stat" style="color:var(--slate);">' + escapeHtml(p.position || '') + '</span></span>' +
-    '<span class="rb-stat" style="color:var(--gold);font-size:11px;">' + escapeHtml(labels.join(' + ')) + '</span>' +
+  if (visits.campus) labels.push('Campus' + (visits.campusLabel ? ': ' + visits.campusLabel.replace(/\bWeek (?=\d)/i, 'Week\u00a0') : ''));
+  return '<div class="rb-visit-row">' +
+    '<span class="rb-list-identity"><span class="rb-rank">' + recruitNumber(p) + '</span>' +
+    '<span title="' + escapeHtml(p.name || '') + '">' + renderRecruitName(p.name || 'Unknown prospect', 24) + '</span>' +
+    '<span class="rb-stat">' + escapeHtml(p.position || '') + '</span></span>' +
+    '<span class="rb-stat rb-visit-label">' + escapeHtml(labels.join(' + ')) + '</span>' +
   '</div>';
 }
 
@@ -5003,7 +5010,7 @@ function renderCommitsForTeam(team, title){
     html += '<details>';
     html += '<summary class="rb-offer-summary" style="list-style:none;cursor:pointer;">';
     html += '<div class="rb-commit-summary-layout">';
-    html += '<div class="rb-commit-identity" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="rb-list-identity"><span class="rb-rank">' + recruitNumber(p) + '</span> <strong data-open-prospect="' + escapeHtml(p.id) + '" title="' + escapeHtml(p.name) + '" style="color:var(--chalk);cursor:pointer;">' + renderRecruitName(p.name, 24) + '</strong> <span class="rb-stat" style="color:var(--slate);font-size:13px;">' + escapeHtml(p.position || '') + (p.rating ? '<span class="rb-recruit-rating"> &middot; ' + escapeHtml(p.rating) + '</span>' : '') + (p.hometown ? '<span class="rb-desktop-only"> &middot; <span title="' + escapeHtml(p.hometown) + '">' + escapeHtml(shortText(p.hometown, 24)) + '</span></span>' : '') + '</span></span></div>';
+    html += '<div class="rb-commit-identity rb-list-identity"><span class="rb-rank">' + recruitNumber(p) + '</span> <strong data-open-prospect="' + escapeHtml(p.id) + '" title="' + escapeHtml(p.name) + '" style="color:var(--chalk);cursor:pointer;">' + renderRecruitName(p.name, 24) + '</strong> <span class="rb-stat" style="color:var(--slate);font-size:13px;">' + escapeHtml(p.position || '') + (p.rating ? '<span class="rb-recruit-rating"> &middot; ' + escapeHtml(p.rating) + '</span>' : '') + (p.hometown ? '<span class="rb-desktop-only"> &middot; <span title="' + escapeHtml(p.hometown) + '">' + escapeHtml(shortText(p.hometown, 24)) + '</span></span>' : '') + '</span></div>';
     if(recruitingStage()!=='transfer')html += '<span class="rb-commit-promises">' + renderPromiseChips(promiseOffers) + '</span>';
     html += '</div>';
     html += '</summary>';
@@ -5726,7 +5733,7 @@ function renderFeed(){
       return sum + (p && !p.commitTeam ? 1 : 0);
     }, 0);
     const uncommittedLabel = uncommittedStatusLabel(uncommittedCount);
-    html += '<button type="button" class="rb-card rb-board-tile rb-field" data-board-card="1" data-open-thread="' + t.id + '">' +
+    html += '<button type="button" class="rb-card rb-board-tile" data-board-card="1" data-open-thread="' + t.id + '">' +
       '<span class="rb-board-tile-inner">' +
         '<span class="rb-board-info">' +
           '<span class="rb-h rb-board-title">' + escapeHtml(t.title) + '</span>' +
@@ -7516,8 +7523,8 @@ function bindEvents(){
   const logoutPendingBtn = document.getElementById('rb-logout-pending-btn');
   if (logoutPendingBtn) logoutPendingBtn.onclick = logout;
 
-  const logoutLink = document.getElementById('rb-logout');
-  if (logoutLink) logoutLink.onclick = function(e){ e.preventDefault(); if (canLeaveTeamsPage()) logout(); };
+  const logoutButton = document.getElementById('rb-logout');
+  if (logoutButton) logoutButton.onclick = function(){ if (canLeaveTeamsPage()) logout(); };
 
   const dismissSummary = document.getElementById('rb-dismiss-summary');
   if (dismissSummary) dismissSummary.onclick = function(e){ e.preventDefault(); dismissSummaryBanner(); };
