@@ -56,6 +56,21 @@
 .rb-watchlist-bulk-dialog { padding:24px; width:440px; max-width:90vw; }
 .rb-watchlist-bulk-dialog p { margin:12px 0 22px; color:var(--slate); line-height:1.5; }
 .rb-watchlist-bulk-dialog-actions { display:flex; justify-content:flex-end; gap:9px; flex-wrap:wrap; }
+.rb-watchlist-cleanup { color:var(--chalk); max-height:90dvh; overflow:auto; }
+.rb-watchlist-cleanup::backdrop { background:rgba(0,0,0,.72); }
+.rb-watchlist-cleanup p { font-size:13px; line-height:1.55; }
+.rb-watchlist-cleanup label { display:flex; align-items:center; gap:10px; min-height:50px; margin:8px 0; padding:10px 12px; border:1px solid var(--hairline); border-radius:8px; font-size:14px; cursor:pointer; }
+.rb-watchlist-cleanup label:has(:checked) { background:var(--panel-alt); border-color:var(--accent); }
+.rb-watchlist-cleanup label:has(:disabled) { opacity:.5; cursor:default; }
+.rb-watchlist-cleanup input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--accent); }
+.rb-watchlist-cleanup small { display:block; font-size:12px; color:var(--slate); }
+.rb-watchlist-cleanup .rb-mono { margin-left:auto; color:var(--slate); }
+.rb-watchlist-cleanup .rb-watchlist-bulk-dialog-actions { margin-top:20px; }
+@media(max-width:600px){
+  .rb-watchlist-cleanup { padding:18px; }
+  .rb-watchlist-bulk-row { gap:8px; }
+  .rb-watchlist-bulk-button { min-height:44px; justify-content:center; padding:8px 10px; }
+}
 </style>
 </head>
 <body>
@@ -77,7 +92,7 @@
 
 <script src="/team-branding.js" onerror="this.onerror=null;this.src='/team-branding.js?retry=1'"></script>
 <script src="/team-status.js" onerror="this.onerror=null;this.src='/team-status.js?retry=1'"></script>
-<script src="/watchlist-scope.js" onerror="this.onerror=null;this.src='/watchlist-scope.js?retry=1'"></script>
+<script src="/watchlist-scope.js?v=cleanup" onerror="this.onerror=null;this.src='/watchlist-scope.js?v=cleanup&retry=1'"></script>
 <script src="/offer-amendments.js" onerror="this.onerror=null;this.src='/offer-amendments.js?retry=1'"></script>
 <script src="/scholarship-template.js" onerror="this.onerror=null;this.src='/scholarship-template.js?retry=1'"></script>
 <script src="/default-class-2062.js" onerror="this.onerror=null;this.src='/default-class-2062.js?retry=1'"></script>
@@ -5326,7 +5341,7 @@ async function loadWatchlist(){
 }
 function renderWatchlistFlag(pid){
   const active = UI.watchlistIds.includes(pid);
-  const disabled = !UI.watchlistLoaded || !!UI.watchlistPending[pid];
+  const disabled = !UI.watchlistLoaded || UI.watchlistBulkSaving || !!UI.watchlistPending[pid];
   return '<button type="button" class="rb-watchlist-flag" data-watchlist-flag="' + escapeHtml(pid) + '" aria-pressed="' + active + '" aria-label="' + (active ? 'Remove from My Watchlist' : 'Add to My Watchlist') + '" title="' + (active ? 'Remove from My Watchlist' : 'Add to My Watchlist') + '"' + (disabled ? ' disabled' : '') + '><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M3 1.5v21h2V14c4-2.4 6 2.5 12-1.4V2.9C11 6.8 9 .2 5 2.3v-.8H3z"/></svg></button>';
 }
 function visibleUnflaggedBoardIds(){
@@ -5371,10 +5386,14 @@ async function submitBulkOffers(){
 }
 function requestWatchlistBulk(action){
   if (!SESSION || !UI.watchlistLoaded || UI.watchlistBulkSaving) return;
-  if (action === 'clear') {
+  if (action === 'cleanup') {
+    if (UI.view !== 'watchlist' || !UI.watchlistIds.length) return;
+    const groups=NZCFLWatchlistScope.cleanupGroups(DB,UI.watchlistIds,SESSION.team,teamKey);
+    UI.pendingWatchlistBulk={action,groups,group:'',team:SESSION.team};
+  } else if (action === 'clear') {
     if (UI.view !== 'watchlist' || !UI.watchlistIds.length) return;
     UI.pendingWatchlistBulk = { action:'clear', count:UI.watchlistIds.length };
-  } else {
+  } else if (action === 'add-many') {
     if (UI.view !== 'feed' && UI.view !== 'thread') return;
     const ids = visibleUnflaggedBoardIds();
     if (!ids.length) return;
@@ -5382,9 +5401,26 @@ function requestWatchlistBulk(action){
   }
   renderAfterWatchlist();
 }
+function watchlistCleanupLabel(pending){
+  const count=pending.groups[pending.group]?.length || 0;
+  return count?'Remove '+count+' '+(count===1?'player':'players'):'Remove players';
+}
+function renderWatchlistCleanup(pending){
+  const options=[['committed','Committed recruits','Committed to any school'],['rescinded','My rescinds','Your team withdrew its offer'],['both','Both groups','Each recruit counts once']];
+  const rows=options.map(([key,label,hint])=>{
+    const count=pending.groups[key].length;
+    return '<label><input type="radio" name="watchlist-cleanup" value="'+key+'"'+(count?'':' disabled')+(pending.group===key?' checked':'')+'><span>'+label+'<small>'+hint+'</small></span><span class="rb-mono">'+count+'</span></label>';
+  }).join('');
+  return '<dialog class="rb-card rb-watchlist-bulk-dialog rb-watchlist-cleanup" id="rb-watchlist-cleanup-dialog" aria-labelledby="rb-watchlist-bulk-title">'+
+    '<div class="rb-h" id="rb-watchlist-bulk-title" style="font-size:20px;">Clean up watchlist</div>'+
+    '<p>'+(pending.groups.both.length?'Remove watchlist flags, including those hidden by filters. Offers and commitments stay unchanged.':'No recruits on your watchlist have committed or had an offer withdrawn by your team.')+'</p>'+rows+
+    '<div class="rb-watchlist-bulk-dialog-actions"><button type="button" class="rb-btn" id="rb-cancel-watchlist-bulk">Cancel</button>'+
+    '<button type="button" class="rb-btn rb-btn-gold" id="rb-confirm-watchlist-bulk"'+(pending.group?'':' disabled')+'>'+watchlistCleanupLabel(pending)+'</button></div></dialog>';
+}
 function renderWatchlistBulkConfirm(){
   const pending=UI.pendingWatchlistBulk;
   if (!pending) return '';
+  if(pending.action==='cleanup')return renderWatchlistCleanup(pending);
   const adding=pending.action==='add-many';
   return '<div style="position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:75;" role="presentation"><div class="rb-card rb-watchlist-bulk-dialog" role="dialog" aria-modal="true" aria-labelledby="rb-watchlist-bulk-title">' +
     '<div class="rb-h" id="rb-watchlist-bulk-title" style="font-size:20px;">' + (adding?'Add all to watchlist?':'Clear watchlist?') + '</div>' +
@@ -5395,16 +5431,24 @@ async function confirmWatchlistBulk(){
   const pending=UI.pendingWatchlistBulk;
   if (!pending || UI.watchlistBulkSaving || !SESSION || !UI.watchlistLoaded) return;
   const team=teamKey(SESSION.team),cycleKey=watchlistCycleKey();
+  const body={cycleKey,action:pending.action};
+  if(pending.action==='cleanup'){
+    if(teamKey(pending.team)!==team || !pending.groups[pending.group]?.length)return;
+    Object.assign(body,{team:pending.team,group:pending.group,ids:pending.groups[pending.group]});
+  }else if(pending.action==='add-many')body.ids=pending.ids;
   const pendingMap=UI.watchlistPending;
   UI.watchlistBulkSaving=true;
   UI.pendingWatchlistBulk=null;
   renderAfterWatchlist();
   try {
-    const response=await fetch('/api/watchlist',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({cycleKey,...(pending.action==='clear'?{action:'clear'}:{action:'add-many',ids:pending.ids})})});
+    const response=await fetch('/api/watchlist',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     if (!(response.headers.get('content-type') || '').includes('application/json')) throw Error('Watchlist is temporarily unavailable. Please retry shortly.');
     const data=await response.json();
     if (!response.ok || !data.ok) throw Error(data.error || 'Could not update watchlist.');
-    if (watchlistContextMatches(team,cycleKey) && data.cycleKey===cycleKey && (data.version ?? 0)>=(UI.watchlistVersion ?? -1)){UI.watchlistIds=Array.isArray(data.ids)?data.ids:[];UI.watchlistVersion=data.version ?? 0;}
+    if (watchlistContextMatches(team,cycleKey) && data.cycleKey===cycleKey && (data.version ?? 0)>=(UI.watchlistVersion ?? -1)){
+      UI.watchlistIds=Array.isArray(data.ids)?data.ids:[];UI.watchlistVersion=data.version ?? 0;
+      if(pending.action==='cleanup')UI.lastSummary={errorText:'Removed '+data.removed+' '+(data.removed===1?'player':'players')+' from your watchlist.',dismissAt:Date.now()+6000};
+    }
   } catch(error) { if(watchlistContextMatches(team,cycleKey))UI.lastSummary={errorText:error.message || 'Could not update watchlist.'}; }
   finally { if(UI.watchlistPending===pendingMap)UI.watchlistBulkSaving=false; renderAfterWatchlist(); }
 }
@@ -5564,8 +5608,13 @@ function renderThreadProspectList(t, options){
   html += '</div>';
   if (recruitingStage()==='cpr' && !isWatchlist) html += '<div style="display:flex;align-items:center;flex-wrap:wrap;margin:0 0 14px;padding:0 2px;"><label class="rb-toggle"><span>Coach-added only</span><input type="checkbox" id="rb-coach-added-only" ' + (UI.coachAddedOnly ? 'checked' : '') + ' /><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label></div>';
   if (isWatchlist || UI.view === 'feed' || UI.view === 'thread') {
-    const clear=isWatchlist;
-    html += '<div class="rb-watchlist-bulk-row"><button type="button" class="rb-watchlist-bulk-button" id="rb-watchlist-bulk-action" data-watchlist-bulk="' + (clear?'clear':'add-many') + '"' + (!UI.watchlistLoaded || UI.watchlistBulkSaving || (clear && !UI.watchlistIds.length) ? ' disabled' : '') + '><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M3 1.5v21h2V14c4-2.4 6 2.5 12-1.4V2.9C11 6.8 9 .2 5 2.3v-.8H3z"/></svg>' + (clear?'Clear watchlist':'Add all to watchlist') + '</button>' + (!clear && recruitingStage()==='cpr' ? '<button type="button" class="rb-watchlist-bulk-button" id="rb-offer-all-shown"'+(offersLocked() || UI.submitting || !UI.strongStorage?' disabled':'')+'>Offer all shown</button>' : '') + '</div>';
+    const disabled=!UI.watchlistLoaded || UI.watchlistBulkSaving || (isWatchlist && !UI.watchlistIds.length) ? ' disabled' : '';
+    const flag='<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M3 1.5v21h2V14c4-2.4 6 2.5 12-1.4V2.9C11 6.8 9 .2 5 2.3v-.8H3z"/></svg>';
+    html+='<div class="rb-watchlist-bulk-row">';
+    if(isWatchlist)html+='<button type="button" class="rb-watchlist-bulk-button" data-watchlist-bulk="cleanup" aria-haspopup="dialog"'+disabled+'>'+flag+'Clean up watchlist</button>';
+    html+='<button type="button" class="rb-watchlist-bulk-button" id="rb-watchlist-bulk-action" data-watchlist-bulk="'+(isWatchlist?'clear':'add-many')+'"'+disabled+'>'+(isWatchlist?'Clear watchlist':flag+'Add all to watchlist')+'</button>';
+    if(!isWatchlist && recruitingStage()==='cpr')html+='<button type="button" class="rb-watchlist-bulk-button" id="rb-offer-all-shown"'+(offersLocked() || UI.submitting || !UI.strongStorage?' disabled':'')+'>Offer all shown</button>';
+    html+='</div>';
   }
 
   html += '<div class="' + (recruitingStage() !== 'hs' ? 'rb-transfer-results' : '') + '" style="display:flex;flex-direction:column;gap:10px;">';
@@ -6795,12 +6844,27 @@ function bindEvents(){
   const retryWatchlist=document.getElementById('rb-retry-watchlist'); if(retryWatchlist) retryWatchlist.onclick=loadWatchlist;
   const numbers=document.getElementById('rb-watchlist-numbers');if(numbers)numbers.oninput=()=>{UI.watchlistNumbers=numbers.value;};
   const addNumbers=document.getElementById('rb-add-watchlist-numbers');if(addNumbers)addNumbers.onclick=addWatchlistNumbers;
-  const bulkWatchlist=document.getElementById('rb-watchlist-bulk-action');
-  if (bulkWatchlist) bulkWatchlist.onclick=function(){requestWatchlistBulk(bulkWatchlist.getAttribute('data-watchlist-bulk'));};
+  document.querySelectorAll('[data-watchlist-bulk]').forEach(button=>{
+    button.onclick=()=>requestWatchlistBulk(button.dataset.watchlistBulk);
+  });
   const cancelBulkWatchlist=document.getElementById('rb-cancel-watchlist-bulk');
   if (cancelBulkWatchlist) cancelBulkWatchlist.onclick=function(){UI.pendingWatchlistBulk=null;render();};
   const confirmBulkWatchlist=document.getElementById('rb-confirm-watchlist-bulk');
   if (confirmBulkWatchlist) confirmBulkWatchlist.onclick=confirmWatchlistBulk;
+  const cleanup=document.getElementById('rb-watchlist-cleanup-dialog');
+  if(cleanup){
+    cleanup.onchange=event=>{
+      const pending=UI.pendingWatchlistBulk;
+      pending.group=event.target.value;
+      confirmBulkWatchlist.disabled=!pending.groups[pending.group]?.length;
+      confirmBulkWatchlist.textContent=watchlistCleanupLabel(pending);
+    };
+    cleanup.oncancel=cancelBulkWatchlist.onclick=()=>{
+      UI.pendingWatchlistBulk=null;render();
+      document.querySelector('[data-watchlist-bulk="cleanup"]')?.focus({preventScroll:true});
+    };
+    cleanup.showModal();
+  }
   document.querySelectorAll('strong[data-open-prospect]').forEach(function(el){
     const link=document.createElement('a');
     Array.from(el.attributes).forEach(attr=>link.setAttribute(attr.name,attr.value));

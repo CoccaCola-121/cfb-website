@@ -16,7 +16,7 @@ async function context(request, env) {
   if (!env.AUTH_KV) return {error:json({ok:false,error:'Watchlist storage is unavailable.'},{status:503,headers:cacheHeaders})};
   const state = await readLeagueState(env);
   if (!state) return {error:json({ok:false,error:'The recruiting board is unavailable.'},{status:503,headers:cacheHeaders})};
-  return {state, key:namespace(user.team,state),cycleKey:globalThis.NZCFLWatchlistScope.key(state)};
+  return {state,team:user.team,key:namespace(user.team,state),cycleKey:globalThis.NZCFLWatchlistScope.key(state)};
 }
 function changedCycle(){return json({ok:false,error:'The recruiting cycle changed. Refresh the board before updating your watchlist.'},{status:409,headers:cacheHeaders});}
 function present(ids, state) {
@@ -49,13 +49,27 @@ export async function onRequestPost({request,env}){
   const body=await request.json().catch(()=>({}));
   if(body.cycleKey!==ctx.cycleKey)return changedCycle();
   const valid=id=>typeof id==='string' && Object.prototype.hasOwnProperty.call(ctx.state.prospects || {},id);
-  if(body.action!=='clear' && (body.action==='add-many' ? !Array.isArray(body.ids) || body.ids.length>5000 || !body.ids.every(valid) : !valid(body.prospectId) || typeof body.flagged!=='boolean'))return json({ok:false,error:'Select valid players and an action.'},{status:400,headers:cacheHeaders});
+  const cleanup=body.action==='cleanup';
+  const batch=cleanup || body.action==='add-many';
+  if(body.action!=='clear' && (batch ? !Array.isArray(body.ids) || body.ids.length>5000 || !body.ids.every(valid) : !valid(body.prospectId) || typeof body.flagged!=='boolean'))return json({ok:false,error:'Select valid players and an action.'},{status:400,headers:cacheHeaders});
+  let remove;
+  if(cleanup){
+    if(teamKey(body.team)!==teamKey(ctx.team))return json({ok:false,error:'Your team changed. Refresh your watchlist.'},{status:409,headers:cacheHeaders});
+    if(!['committed','rescinded','both'].includes(body.group) || !body.ids.length)return json({ok:false,error:'Select a group to remove.'},{status:400,headers:cacheHeaders});
+    // Recheck the confirmed players against the current board. Leave new flags alone.
+    const groups=globalThis.NZCFLWatchlistScope.cleanupGroups(ctx.state,body.ids,ctx.team,teamKey);
+    remove=new Set(groups[body.group]);
+  }
   let row=await stored(ctx,env);
   for(let attempt=0;attempt<8;attempt++){
     const ids=present(JSON.parse(row.ids),ctx.state);
-    const next=body.action==='clear'?[]:body.action==='add-many'?[...new Set([...ids,...body.ids])]:body.flagged?[...new Set([...ids,body.prospectId])]:ids.filter(id=>id!==body.prospectId);
+    let next;
+    if(cleanup)next=ids.filter(id=>!remove.has(id));
+    else if(body.action==='clear')next=[];
+    else if(body.action==='add-many')next=[...new Set([...ids,...body.ids])];
+    else next=body.flagged?[...new Set([...ids,body.prospectId])]:ids.filter(id=>id!==body.prospectId);
     const result=await env.LEAGUE_DB.prepare('UPDATE private_watchlists SET ids=?,version=version+1 WHERE key=? AND version=?').bind(JSON.stringify(next),ctx.key,row.version).run();
-    if(result.meta.changes)return json({ok:true,ids:next,version:row.version+1,cycleKey:ctx.cycleKey},{headers:cacheHeaders});
+    if(result.meta.changes)return json({ok:true,ids:next,version:row.version+1,cycleKey:ctx.cycleKey,...(cleanup?{removed:ids.length-next.length}:{})},{headers:cacheHeaders});
     row=await env.LEAGUE_DB.prepare('SELECT ids,version FROM private_watchlists WHERE key=?').bind(ctx.key).first();
   }
   return json({ok:false,error:'Watchlist changed elsewhere. Please retry.'},{status:409,headers:cacheHeaders});

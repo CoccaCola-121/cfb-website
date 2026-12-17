@@ -3,9 +3,15 @@ const html=fs.readFileSync('index.html','utf8');
 test('scripts and retries resolve at site root from nested recruit links',()=>{
  for(const [,src,retry] of html.matchAll(/<script src="([^"]+)" onerror="([^"]+)"/g)){
   assert.ok(src.startsWith('/'));
-  assert.ok(fs.existsSync(src.slice(1)));
+  const base='https://test/player/recruit', initial=new URL(src,base);
+  assert.equal(initial.origin,'https://test');
+  assert.ok(fs.existsSync(initial.pathname.slice(1)));
   const script={src,onerror:true};vm.runInNewContext('(function(){'+retry+'}).call(script)',{script});
-  assert.equal(new URL(script.src,'https://test/player/recruit').pathname,src);
+  const retried=new URL(script.src,base);
+  assert.equal(retried.origin,initial.origin);
+  assert.equal(retried.pathname,initial.pathname);
+  assert.equal(retried.searchParams.get('v'),initial.searchParams.get('v'));
+  assert.equal(retried.searchParams.get('retry'),'1');
   assert.equal(script.onerror,null);
  }
 });

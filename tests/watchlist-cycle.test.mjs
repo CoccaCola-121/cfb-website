@@ -77,6 +77,49 @@ test('supplemental players keep existing private watchlists in the same recruiti
  assert.deepEqual((await f.call(get)).ids,['r1','r2']);
 });
 
+test('cleanup removes only confirmed flags in the chosen group and preserves the board and other teams',async t=>{
+ const {call,update,db}=await fixture(t);
+ const team='Michigan State';
+ const state=await update(s=>{
+  for(let rank=2;rank<=8;rank++){
+   const p={...s.prospects.r1,id:'r'+rank,rank,name:'Recruit '+rank};
+   s.fullRoster.push(p);s.prospects[p.id]=p;
+  }
+  s.prospects.r1.commitTeam=team;
+  s.prospects.r2.commitTeam='Boise State';
+  s.prospects.r8.commitTeam='Michigan';
+  const withdrawn={id:'a',team:'MICHIGAN STATE',rescinded:true,text:'Scholarship'};
+  s.offersByProspect={
+   r2:[withdrawn],r3:[withdrawn,{id:'b',team:'UCLA',text:'Scholarship'}],
+   r4:[{...withdrawn,team:'UCLA'}],r5:[{...withdrawn,rescinded:false}],
+   r6:[withdrawn,{id:'b',team,text:'Scholarship'}]
+  };
+ });
+ const {cycleKey}=await call(get);
+ const ids=Object.keys(state.prospects),add={action:'add-many',cycleKey,ids};
+ const cleanup={action:'cleanup',team,cycleKey,ids:ids.slice(0,7)};
+ await call(post,add,'other');
+ for(const [group,removed] of [['committed',['r1','r2']],['rescinded',['r2','r3']],['both',['r1','r2','r3']]]){
+  await call(post,add);
+  const result=await call(post,{...cleanup,group});
+  assert.equal(result.status,200,result.error);
+  assert.equal(result.removed,removed.length);
+  assert.deepEqual(result.ids.sort(),ids.filter(id=>!removed.includes(id)).sort());
+  assert.deepEqual((await call(get)).ids.sort(),result.ids);
+ }
+ assert.deepEqual((await call(get,undefined,'other')).ids,ids);
+ assert.deepEqual(await readTransactionalState(db),state);
+ assert.equal((await call(post,{...cleanup,group:'all'})).status,400);
+ assert.equal((await call(post,{...cleanup,group:'both',ids:[]})).status,400);
+ assert.equal((await call(post,{...cleanup,group:'both',cycleKey:'expired'})).status,409);
+ assert.equal((await call(post,{...cleanup,group:'both'},'other')).status,409);
+ await call(post,add);
+ await update(s=>{s.prospects.r1.commitTeam='';s.offersByProspect.r3[0].rescinded=false;});
+ const fresh=await call(post,{...cleanup,group:'both',ids:['r1','r2','r3']});
+ assert.equal(fresh.removed,1);
+ assert.deepEqual(fresh.ids.sort(),ids.filter(id=>id!=='r2').sort());
+});
+
 test('recap checkpoints are private, scoped and advance only on a new login or explicit acknowledgment',async t=>{
  const {env,db,sql,call,update}=await fixture(t);
  const {cycleKey}=await call(get);
