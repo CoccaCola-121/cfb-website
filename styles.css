@@ -499,6 +499,8 @@ select.rb-input {
 .rb-page-actions .rb-btn { font-size:13px; padding:10px 13px; }
 .rb-page-actions .rb-btn:not(.rb-btn-gold) { border-color:#ffffff40; background:var(--panel); }
 .rb-page-actions .rb-btn:not(.rb-btn-gold):hover { background:var(--panel-alt); }
+.rb-rankings-link { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:42px; text-decoration:none; }
+.rb-rankings-link svg { color:var(--gold); }
 @media(max-width:480px) {
   .rb-page-actions { width:100%; }
   .rb-page-actions .rb-btn { flex:auto; padding:10px 7px; font-size:12px; }

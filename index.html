@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=pitches" onerror="this.onerror=null;this.href='/styles.css?v=pitches-retry'">
+<link rel="stylesheet" href="/styles.css?v=rankings" onerror="this.onerror=null;this.href='/styles.css?v=rankings-retry'">
 </head>
 <body>
 
@@ -5097,10 +5097,15 @@ function renderPromiseChips(offers){
   return chips.join('');
 }
 
+function renderRankingsLink(){
+  return '<div class="rb-page-actions"><a class="rb-btn rb-rankings-link" href="https://docs.google.com/spreadsheets/d/1PtllMf9W9eSQNKfzAP1N8ybNlDy4oT9oYjHIeRKdCTM/edit?gid=823322821#gid=823322821" target="_blank" rel="noopener noreferrer" aria-label="247 Rankings (opens in a new tab)">'+
+    '247 Rankings<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>';
+}
+
 function renderCommitsForTeam(team, title){
   const commits = getCommitRowsForTeam(team);
   const filterKey = positionFilterKey('commits', team);
-  let html = renderListPageHeading(title, commits.length + ' commit' + (commits.length === 1 ? '' : 's') + ' for ' + team + '.', '', team);
+  let html = renderListPageHeading(title, commits.length + ' commit' + (commits.length === 1 ? '' : 's') + ' for ' + team + '.', renderRankingsLink(), team);
   html += '<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
   html += renderPositionCounts(commits, function(p){ return p && p.position; }, filterKey);
   html += renderOwnTypeFilter('commits');
@@ -5287,7 +5292,7 @@ function renderTeamsPage(){
     return !q || haystack.indexOf(q) !== -1;
   });
   const linkedCount=teams.filter(brand=>teamLinkForBrand(brand)).length;
-  let html = renderListPageHeading('Teams', teams.length + ' teams · ' + linkedCount + ' linked Discord account' + (linkedCount === 1 ? '' : 's'));
+  let html = renderListPageHeading('Teams', teams.length + ' teams · ' + linkedCount + ' linked Discord account' + (linkedCount === 1 ? '' : 's'), renderRankingsLink());
   html += '<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
   html += '<input class="rb-input" id="rb-team-search" placeholder="Search teams or linked Discord accounts" value="' + escapeHtml(UI.teamSearch || '') + '" />';
   html += '<div class="rb-filter-row rb-team-filter-row"><label class="rb-toggle"><span>Coached teams only</span><input type="checkbox" role="switch" id="rb-team-filter-coached" ' + (UI.teamFilterCoached ? 'checked' : '') + ' /><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label></div>';
