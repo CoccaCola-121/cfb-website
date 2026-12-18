@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=masthead" onerror="this.onerror=null;this.href='/styles.css?v=masthead-retry'">
+<link rel="stylesheet" href="/styles.css?v=pitches" onerror="this.onerror=null;this.href='/styles.css?v=pitches-retry'">
 </head>
 <body>
 
@@ -315,6 +315,7 @@ function navigateTo(view, options){
   preparePageScroll(view);
   const nextThreadId = options.threadId != null ? options.threadId : (view === 'thread' ? UI.threadId : null);
   if (shouldResetBoardFilters(view, nextThreadId)) resetBoardFilters();
+  if (UI.view !== view && UI.coachRecap?.error)UI.coachRecap.errorView=null;
   if (UI.view !== view && UI.adminActionStatus === 'Team changes saved.') UI.adminActionStatus = null;
   if(view === 'modlog')UI.modLogLoaded=false;
   UI.view = view;
@@ -3504,19 +3505,65 @@ function syncSubmitModalLock(){
   };
 }
 
+// Match by image URL and size, keeping duplicate school logos in display order.
+// Parsing in a template avoids requesting images before we know which to reuse.
+function markupWithTeamLogos(root,html,header){
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  const next=document.adoptNode(template.content);
+  const key=logo=>logo.style.width+':'+logo.firstElementChild.getAttribute('src');
+  const logos=new Map();
+  for(const logo of root.querySelectorAll('.rb-team-emblem:has(img)')){
+    if(header?.contains(logo))continue;
+    const id=key(logo);
+    if(!logos.has(id))logos.set(id,[]);
+    logos.get(id).push(logo);
+  }
+  for(const logo of next.querySelectorAll('.rb-team-emblem:has(img)')){
+    const old=logos.get(key(logo))?.shift();
+    if(old)logo.replaceWith(old);
+  }
+  return next;
+}
+function updateTeamResults(root,html){
+  if(!root.firstElementChild || !html){root.innerHTML=html;return;}
+  root.replaceChildren(markupWithTeamLogos(root,html));
+}
+
 function updatePageMarkup(root,html,focusedBoardSearch){
-  const liveSearch=focusedBoardSearch?.closest('.rb-board-search');
-  if(!liveSearch || liveSearch.parentNode!==root){root.innerHTML=html;return;}
-  const next=document.createElement('div');next.innerHTML=html;
-  const nextSearch=next.querySelector('.rb-board-search');
-  if(!nextSearch || nextSearch.parentNode!==next){root.innerHTML=html;return;}
-  // Keep the focused input attached: replacing and refocusing it can dismiss
-  // mobile keyboards and lose a selection or an in-progress composition.
-  while(root.firstChild!==liveSearch)root.firstChild.remove();
-  while(liveSearch.nextSibling)liveSearch.nextSibling.remove();
-  while(next.firstChild!==nextSearch)root.insertBefore(next.firstChild,liveSearch);
-  nextSearch.remove();
-  while(next.firstChild)root.appendChild(next.firstChild);
+  const nav=renderNav();
+  const header=root.firstElementChild;
+  // Keep the masthead attached through tab changes, including its decoded
+  // images, keyboard focus and the scroll position of the horizontal nav.
+  const key=nav.replace(' aria-current="page"','');
+  const keepHeader=header?.navKey===key;
+  if(!keepHeader && !focusedBoardSearch){
+    root.innerHTML=nav+html;
+    if(root.firstElementChild)root.firstElementChild.navKey=key;
+    return;
+  }
+  const next=markupWithTeamLogos(root,(keepHeader?'':nav)+html,header);
+  if(keepHeader){
+    const active=activeNavView();
+    for(const link of header.querySelectorAll('.rb-nav-link[data-nav]')){
+      if(link.dataset.nav===active)link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  const search=focusedBoardSearch?.closest('.rb-board-search');
+  const replacement=search && next.querySelector('.rb-board-search');
+  const keepSearch=search?.parentNode===root && replacement?.parentNode===next;
+  for(const child of Array.from(root.childNodes)){
+    if((keepHeader && child===header) || (keepSearch && child===search))continue;
+    child.remove();
+  }
+  if(keepSearch){
+    // Replacing a focused input can dismiss the mobile keyboard.
+    while(next.firstChild!==replacement)root.insertBefore(next.firstChild,search);
+    replacement.remove();
+  }
+  root.appendChild(next);
+  if(!keepHeader)root.firstElementChild.navKey=key;
 }
 
 function render(){
@@ -3548,7 +3595,7 @@ function render(){
   }
   syncWatchlistScope();
   syncCoachRecap();
-  let html = renderNav();
+  let html = '';
   if(UI.leagueSyncError)html+='<div class="rb-card" role="alert" style="padding:14px;margin-bottom:14px;">'+escapeHtml(UI.leagueSyncError)+' <button class="rb-btn" id="rb-retry-league">Refresh board</button></div>';
   if (UI.lastSummary) html += renderSummaryBanner();
   if (DB.unmatched.length) html += renderUnmatchedReview();
@@ -3591,7 +3638,7 @@ function render(){
   const submitDialog=document.getElementById('rb-submit-dialog');
   if(submitDialog)submitDialog.scrollTop=submitScroll;
   const nextNav = document.getElementById('rb-main-nav');
-  if (nextNav) nextNav.scrollLeft = navScrollLeft;
+  if(nextNav && nextNav!==previousNav)nextNav.scrollLeft=navScrollLeft;
   if((UI.showSubmitModal || UI.pendingSingleRescind) && !submitModalLock)window.scrollTo(pagePosition);
   bindEvents();
   if(activitySelection){
@@ -3608,7 +3655,7 @@ function render(){
 }
 
 function renderBackTopControl(){
-  return '<button class="rb-btn rb-back-top" id="rb-back-top" type="button">Back to top</button>';
+  return '<button class="rb-btn rb-back-top" id="rb-back-top" type="button" aria-label="Back to top" title="Back to top"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11l7-7 7 7m-7-7v16"/></svg></button>';
 }
 
 function uncommittedStatusLabel(count){
@@ -3713,18 +3760,22 @@ function renderModLog(){
     const actor=entry.actor || {};
     html+='<article style="border-top:2px solid var(--hairline, #454749);padding:22px 0;margin-top:14px;overflow-wrap:anywhere;"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong>'+escapeHtml(entry.status!=='completed' && entry.action==='Published league changes'?'League save attempt':entry.action)+'</strong><time style="font-size:12px;color:var(--slate);" datetime="'+new Date(entry.at).toISOString()+'">'+escapeHtml(new Date(entry.at).toLocaleString())+'</time></div><p style="font-size:13px;margin:8px 0;">'+escapeHtml(actor.name || actor.id)+' · '+escapeHtml(actor.role || '')+(actor.team?' · '+escapeHtml(actor.team):'')+' <span style="color:var(--slate);">('+escapeHtml(actor.id || '')+')</span></p>';
     if(entry.status!=='completed')html+='<p style="color:var(--alert);">'+(entry.status==='failed'?'Not saved.': 'Completion not confirmed')+'</p>';
-    if(entry.details.length)html+='<details><summary style="cursor:pointer;">'+(entry.status==='completed'?'View changes':'View details')+' ('+entry.details.length+')</summary><ul style="padding-left:20px;">'+entry.details.map(function(detail){return '<li style="margin-top:8px;white-space:pre-wrap;">'+escapeHtml(entry.status!=='completed'?detail.replace(/^Deleted offer:/,'Offer missing from submitted copy:'):detail)+'</li>';}).join('')+'</ul></details>';
+    if(entry.details.length)html+='<details class="rb-subpanel"><summary>'+(entry.status==='completed'?'View changes':'View details')+' ('+entry.details.length+')</summary><ul style="padding-left:20px;">'+entry.details.map(function(detail){return '<li style="margin-top:8px;white-space:pre-wrap;">'+escapeHtml(entry.status!=='completed'?detail.replace(/^Deleted offer:/,'Offer missing from submitted copy:'):detail)+'</li>';}).join('')+'</ul></details>';
     html+='</article>';
   });
   if(UI.modLogNext)html+='<button class="rb-btn" id="rb-more-mod-log"'+(UI.modLogLoading?' disabled':'')+'>Load older actions</button>';
   return html+'</div>';
 }
 
-function renderNav(){
+function activeNavView(){
   let activeView = UI.view;
   if (activeView === 'prospect') activeView = UI.prospectReturnView || 'feed';
   if (activeView === 'thread') activeView = 'feed';
   if (activeView === 'teamcommits' || activeView === 'teamoffers') activeView = 'teams';
+  return activeView;
+}
+function renderNav(){
+  const activeView=activeNavView();
   const items = [['feed', 'Prospect Board'], ['watchlist', 'My Watchlist'], ['myoffers', 'My Offers'], ['mycommits', 'My Commits'], ['teams', 'Teams']];
   if (canViewSettings()) items.push(['setup', 'Settings'], ['modlog', 'Mod Log']);
   let html = '<header class="rb-nav-shell"><div class="rb-nav-top">' +
@@ -3900,7 +3951,7 @@ function rescindFilterSummary(rule){
 
 function renderRescindFilterFields(prefix, includeCount, hideCount){
   let html = '';
-  html += '<div class="rb-mobile-stack rb-rescind-filters" style="display:grid;grid-template-columns:' + (includeCount ? '1fr ' : '') + (recruitingStage() === 'hs' ? '1fr ' : '') + '1fr;gap:10px;margin-bottom:10px;">';
+  html += '<div class="rb-mobile-stack rb-rescind-filters" style="display:grid;grid-template-columns:' + (includeCount && !hideCount ? '1fr ' : '') + (recruitingStage() === 'hs' ? '1fr ' : '') + '1fr;gap:10px;margin-bottom:10px;">';
   if (includeCount && !hideCount) html += '<label><span class="rb-stat" style="font-size:11px;color:var(--slate);">Total commits needed</span><input class="rb-input" id="' + prefix + '-count" type="number" min="1" value="1" /></label>';
   if (recruitingStage() === 'hs') html += '<label><span class="rb-stat" style="font-size:11px;color:var(--slate);">Stars</span><select class="rb-input" id="' + prefix + '-stars"><option value="">Any stars</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option><option value="0">0 stars</option></select></label>';
   html += '<label><span class="rb-stat" style="font-size:11px;color:var(--slate);">Offer type</span><select class="rb-input" id="' + prefix + '-scholarship"><option value="">Any type</option><option value="scholarship">Scholarship</option><option value="walkon">Walk-on</option></select></label>';
@@ -3948,13 +3999,13 @@ function renderConditionalPlayers(kind,label){
     exclude:'This rule keeps these offers. If the players commit, they still count toward any matching commitment total. Other rules and caps can still rescind the offers.',
     target:'Choose specific offers, or leave this list empty to rescind everyone matching the filters below. Committed players are protected.'
   };
-  return '<details data-rule-panel="'+kind+'"'+(UI.rulePanels?.[kind]?' open':'')+' style="margin-top:8px;border:1px solid var(--hairline);border-radius:6px;padding:10px 12px;">'+
-    '<summary style="cursor:pointer;font-size:14px;"><strong>'+label+'</strong><span data-rule-count="'+kind+'" style="margin-left:10px;color:var(--slate);font-size:12px;" aria-live="polite"></span></summary>'+
+  return '<details class="rb-subpanel" data-rule-panel="'+kind+'"'+(UI.rulePanels?.[kind]?' open':'')+' style="margin-top:8px;border:1px solid var(--hairline);border-radius:6px;padding:10px 12px;">'+
+    '<summary class="rb-rule-summary"><strong>'+label+'</strong><span data-rule-count="'+kind+'" aria-live="polite"></span></summary>'+
     '<p style="font-size:12px;color:var(--slate);margin:10px 0;">'+help[kind]+'</p>'+
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">'+
-    '<input class="rb-input" data-rule-search="'+kind+'" placeholder="'+(showTypes?'Player or offer type':'Find a player')+'" aria-label="Search '+(kind==='exclude'?'players to keep':kind+' players')+'" style="flex:1;min-width:150px;">'+
+    '<div class="rb-rule-search">'+
+    '<input class="rb-input" data-rule-search="'+kind+'" placeholder="'+(showTypes?'Player or offer type':'Find a player')+'" aria-label="Search '+(kind==='exclude'?'players to keep':kind+' players')+'">'+
     '<button class="rb-btn" data-rule-select="'+kind+'" data-checked="true">Select all listed</button><button class="rb-btn" data-rule-select="'+kind+'" data-checked="false">Clear list</button></div>'+
-    '<div style="max-height:220px;overflow:auto;display:grid;gap:8px;">'+players.join('')+'</div></details>';
+    '<div class="rb-rule-players">'+players.join('')+'</div></details>';
 }
 
 function updateConditionalRulePreview(){
@@ -4159,13 +4210,13 @@ function renderConditionalRescinds(){
   html += renderConditionalPlayers('trigger','Count commitments from');
   html += renderConditionalPlayers('target','Rescind offers to');
   html += renderConditionalPlayers('exclude','Keep offers to (exceptions)');
-  html += '<details data-rule-panel="filters"'+(UI.rulePanels?.filters?' open':'')+' style="margin-top:12px;font-size:12px;color:var(--slate);"><summary style="cursor:pointer;">Use filters instead of picking players</summary><p>Filters apply to either trigger or target list left empty. To rescind a position except certain players, select the position here, leave the target list empty, and choose your exceptions in Keep offers to.</p>'+renderRescindFilterFields('rb-cond', true, true)+'</details>';
+  html += '<details class="rb-subpanel" data-rule-panel="filters"'+(UI.rulePanels?.filters?' open':'')+' style="margin-top:12px;font-size:12px;color:var(--slate);"><summary>Use filters instead of picking players</summary><p>Filters apply to either trigger or target list left empty. To rescind a position except certain players, select the position here, leave the target list empty, and choose your exceptions in Keep offers to.</p>'+renderRescindFilterFields('rb-cond', true, true)+'</details>';
   html += '<p id="rb-rule-preview" style="font-size:13px;margin:12px 0 0;" aria-live="polite"></p>';
   html += '<div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><button class="rb-btn rb-btn-gold" id="rb-add-conditional">' + (UI.editingConditional?'Save rule changes':'Save auto rule') + '</button><button class="rb-btn" id="rb-cancel-rule-edit" '+(UI.editingConditional?'':'hidden')+'>Cancel edit</button><span class="rb-stat" style="font-size:11px;color:var(--slate);">' + "You’ll be warned before any immediate rescinds." + '</span></div>';
   if (UI.conditionalError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.conditionalError) + '</div>';
   if (UI.conditionalStatus) html += '<div style="font-size:12px;color:var(--gold);margin-top:8px;">' + escapeHtml(UI.conditionalStatus) + '</div>';
   html += '</div>';
-  html += '<details data-rule-panel="mass"'+(UI.rulePanels?.mass || UI.massRescindError || UI.massRescindStatus?' open':'')+' style="padding:12px 0 0;margin-top:12px;border-top:1px solid var(--hairline);"><summary style="cursor:pointer;font-size:14px;">Rescind offers now…</summary>';
+  html += '<details class="rb-subpanel" data-rule-panel="mass"'+(UI.rulePanels?.mass || UI.massRescindError || UI.massRescindStatus?' open':'')+' style="padding:12px 0 0;margin-top:12px;border-top:1px solid var(--hairline);"><summary>Rescind offers now</summary>';
   html += '<div style="font-size:13px;color:var(--slate);margin-bottom:10px;">Rescind matching active offers immediately. You will preview the count before confirming.</div>';
   html += renderRescindFilterFields('rb-mass', false);
   html += '<div style="margin-top:10px;"><button class="rb-btn rb-btn-danger" id="rb-preview-mass-rescind">Preview rescind</button></div>';
@@ -4570,7 +4621,17 @@ function renderScholarshipTemplateEditor(){
  const state=scholarshipTemplateState;
  if(state.owner!==templateOwner() || !state.loaded && !state.loading && !state.error)loadScholarshipTemplate().then(()=>{if(UI.view==='myoffers')render();});
  const draft=state.draft;
- return '<details class="rb-card" style="padding:16px;margin-bottom:14px;" id="rb-scholarship-template-editor"'+(UI.templateEditorOpen?' open':'')+'><summary class="rb-h" style="cursor:pointer;">CPR scholarship auto-offer template</summary><p>Optional. The player’s name, position, and Scholarship header are added automatically.</p><p style="color:var(--gold);"><strong>Leave promises out of the template text if you use the promise dropdowns.</strong> Save one promise choice per line; choose one per value or None when offering.</p>'+(draft?draft.sections.map((row,i)=>'<label style="display:block;margin-top:14px;">'+escapeHtml(row.label)+' template<textarea class="rb-input" data-template-body="'+i+'" rows="5" maxlength="20000" style="width:100%;box-sizing:border-box;resize:vertical;">'+escapeHtml(row.body)+'</textarea></label><label style="display:block;margin-top:8px;">'+escapeHtml(row.label)+' promise choices<textarea class="rb-input" data-template-choices="'+i+'" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;" placeholder="One complete promise per line">'+escapeHtml(row.choices.join('\n'))+'</textarea></label>').join(''):'<p>Loading template…</p>')+(state.error?'<p role="alert" style="color:var(--alert);">'+escapeHtml(state.error)+'</p>':'')+(state.status?'<p role="status">'+escapeHtml(state.status)+'</p>':'')+'<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;"><button class="rb-btn rb-btn-gold" id="rb-save-scholarship-template"'+(!draft || state.saving?' disabled':'')+'>'+(state.saving?'Saving…':'Save template')+'</button><button class="rb-btn" id="rb-reload-scholarship-template"'+(state.loading || state.saving?' disabled':'')+'>Reload saved template</button></div></details>';
+ return '<details class="rb-card rb-pitch-editor rb-disclosure" id="rb-scholarship-template-editor"'+(UI.templateEditorOpen?' open':'')+'>'+
+  '<summary>CPR scholarship auto-offer template</summary>'+
+  '<div class="rb-pitch-tools"><div><p>This optional template adds the player’s name, position and Scholarship header automatically.</p>'+
+  '<p>If you use dropdowns, keep promises out of the template text. Enter one promise per line and pick one per value or None when offering.</p></div></div>'+
+  (draft?'<div class="rb-template-values">'+draft.sections.map((row,i)=>'<div><strong class="rb-h">'+escapeHtml(row.label)+'</strong>'+
+   '<label>Template<textarea class="rb-textarea" aria-label="'+escapeHtml(row.label)+' template" data-template-body="'+i+'" rows="5" maxlength="20000">'+escapeHtml(row.body)+'</textarea></label>'+
+   '<label>Promise choices<textarea class="rb-textarea" aria-label="'+escapeHtml(row.label)+' promise choices" data-template-choices="'+i+'" rows="3" placeholder="One complete promise per line">'+escapeHtml(row.choices.join('\n'))+'</textarea></label></div>').join('')+'</div>':
+   (state.loading?'<p>Loading template…</p>':''))+
+  (state.error?'<p role="alert">'+escapeHtml(state.error)+'</p>':'')+(state.status?'<p role="status">'+escapeHtml(state.status)+'</p>':'')+
+  '<div class="rb-pitch-actions"><button class="rb-btn rb-btn-gold" id="rb-save-scholarship-template"'+(!draft || state.saving?' disabled':'')+'>'+(state.saving?'Saving…':'Save template')+'</button>'+
+  '<button class="rb-btn" id="rb-reload-scholarship-template"'+(state.loading || state.saving?' disabled':'')+'>Reload saved template</button></div></details>';
 }
 async function saveScholarshipTemplate(){
  const state=scholarshipTemplateState;if(!state.draft || state.saving)return;
@@ -4665,7 +4726,19 @@ function fitHSPitchOptions(){
 }
 window.addEventListener('resize',fitHSPitchOptions);
 function renderHSPitchChoices(key,draft,disabled){
- return (draft.choices?.[key] || []).filter(row=>draft.paragraphs[key].includes(NZCFLHSPitchLibrary.token(row.id))).map((row,i)=>'<div class="rb-card" style="padding:12px;margin-top:10px;"><strong>Dropdown '+(i+1)+' options</strong><p style="font-size:12px;color:var(--slate);">Each box is one option. Use a word, sentence, or full paragraph; line breaks stay inside that option.</p>'+row.options.map((option,n)=>'<div style="margin:10px 0;"><label style="display:block;">Option '+(n+1)+'<textarea class="rb-textarea" rows="1" style="box-sizing:border-box;resize:none;overflow:hidden;field-sizing:content;" maxlength="12000" data-hs-choice-option="'+key+':'+row.id+':'+n+'"'+disabled+'>'+escapeHtml(option)+'</textarea></label><button type="button" class="rb-btn" data-hs-delete-option="'+key+':'+row.id+':'+n+'"'+(row.options.length===1?' disabled':disabled)+'>Remove option</button></div>').join('')+'<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="rb-btn" data-hs-add-option="'+key+':'+row.id+'"'+disabled+'>Add option</button><button type="button" class="rb-btn" data-hs-remove-choice="'+key+':'+row.id+'"'+disabled+'>Remove dropdown, keep first option</button></div></div>').join('');
+ return (draft.choices?.[key] || []).filter(row=>draft.paragraphs[key].includes(NZCFLHSPitchLibrary.token(row.id))).map(row=>{
+  const id=key+':'+row.id;
+  const options=row.options.map((option,n)=>{
+   const optionId=id+':'+n;
+   return '<div class="rb-pitch-option"><label for="hs-'+optionId+'">Option '+(n+1)+'</label>'+
+    '<button type="button" class="rb-btn" aria-label="Remove option '+(n+1)+'" data-hs-delete-option="'+optionId+'"'+(row.options.length===1?' disabled':disabled)+'>Remove</button>'+
+    '<textarea class="rb-textarea" rows="1" maxlength="12000" id="hs-'+optionId+'" data-hs-choice-option="'+optionId+'"'+disabled+'>'+escapeHtml(option)+'</textarea></div>';
+  }).join('');
+  return '<div class="rb-pitch-options"><strong class="rb-h">Dropdown '+row.id.slice(1)+'</strong>'+
+   '<p>Use one box per option. Each option can include multiple lines.</p>'+options+
+   '<div class="rb-pitch-actions"><button type="button" class="rb-btn" data-hs-add-option="'+id+'"'+disabled+'>Add option</button>'+
+   '<button type="button" class="rb-btn" data-hs-remove-choice="'+id+'"'+disabled+'>Remove dropdown, keep first option</button></div></div>';
+ }).join('');
 }
 function hsChoiceSelections(p){
  const state=currentHSPitches(),key=state.owner+':'+state.version+':'+(p?.id || '');
@@ -4716,7 +4789,14 @@ function syncHSVisitDraft(text,force=false){
 }
 function renderHSVisits(p){
  const v=hsBuilderVisits(p);
- return '<div style="border-top:1px solid var(--hairline);padding-top:12px;"><strong>Visits</strong><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button type="button" class="rb-btn'+(v.coach?' rb-btn-gold':'')+'" id="rb-hs-coach-visit" aria-pressed="'+v.coach+'">'+(v.coach?'Remove':'Add')+' coach visit</button><button type="button" class="rb-btn'+(v.campus?' rb-btn-gold':'')+'" id="rb-hs-campus-visit" aria-pressed="'+v.campus+'">'+(v.campus?'Remove':'Add')+' campus visit</button></div>'+(v.campus?'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;"><label style="flex:1;min-width:100px;">Week (optional)<input type="number" min="'+NZCFLVisitRules.current(DB)+'" max="99" class="rb-input" id="rb-hs-visit-week" placeholder="Generic visit" value="'+escapeHtml(v.week)+'"></label><label style="flex:2;min-width:160px;">Opponent (optional)<input class="rb-input" id="rb-hs-visit-opponent" placeholder="e.g. Ohio State" value="'+escapeHtml(v.opponent)+'"></label></div>':'')+'<p style="font-size:12px;color:var(--slate);">Leave week blank for a generic campus visit. Generic visits count toward your 17-visit allowance. Visit changes are applied when you build or post; use the button below to preview them in your draft.</p><button type="button" class="rb-btn" id="rb-hs-apply-visits">Apply visits to draft</button></div>';
+ return '<section class="rb-builder-visits"><strong>Visits</strong><div class="rb-visit-actions">'+
+  '<button type="button" class="rb-btn" id="rb-hs-coach-visit" aria-pressed="'+v.coach+'">Coach visit</button>'+
+  '<button type="button" class="rb-btn" id="rb-hs-campus-visit" aria-pressed="'+v.campus+'">Campus visit</button></div>'+
+  (v.campus?'<div class="rb-campus-fields"><label>Week (optional)<input type="number" min="'+NZCFLVisitRules.current(DB)+'" max="99" class="rb-input" id="rb-hs-visit-week" placeholder="Generic visit" value="'+escapeHtml(v.week)+'"></label>'+
+   '<label>Opponent (optional)<input class="rb-input" id="rb-hs-visit-opponent" placeholder="e.g. Ohio State" value="'+escapeHtml(v.opponent)+'"></label></div>'+
+   '<p>Leave the week blank for a generic campus visit. It still counts toward your 17 campus visits.</p>':'')+
+  '<p>Visits apply when you build or post. Update an existing draft to preview your changes.</p>'+
+  '<button type="button" class="rb-btn" id="rb-hs-apply-visits">Apply visits to draft</button></section>';
 }
 function applyHSVisits(){
  const field=document.getElementById('rb-sheet-text'),error=document.getElementById('rb-submit-error');
@@ -4739,16 +4819,40 @@ function renderHSWording(p,library){
  }).join('');
  return rows?'<section style="border-top:1px solid var(--hairline);padding-top:10px;"><strong>Pitch dropdowns</strong>'+rows+'<p style="font-size:12px;">Choose your wording, then build the draft below. Existing drafts change only when you rebuild them.</p></section>':Object.values(library.choices || {}).some(rows=>rows.length)?'<p style="font-size:12px;color:var(--slate);">No dropdowns are saved for this player’s top three values. Dropdowns on other value paragraphs are not used for this offer.</p>':'';
 }
+function pitchProgress(draft){
+ const fields=NZCFLHSPitchLibrary.fields;
+ const count=fields.filter(f=>draft?.paragraphs[f.key]?.trim()).length;
+ return '<span class="rb-pitch-meter" aria-hidden="true">'+fields.map((_,i)=>'<i'+(i<count?' class="filled"':'')+'></i>').join('')+'</span>'+
+  count+' / '+fields.length+' values';
+}
+function pitchPreview(text){
+ return shortText(text.replace(/\{\{Dropdown (\d+)\}\}/g,'[Dropdown $1]').replace(/\s+/g,' '),150) || 'Add a paragraph';
+}
+function renderHSPitchSection(f,draft,disabled){
+ const text=draft.paragraphs[f.key];
+ return '<details class="rb-pitch-value" data-hs-pitch-section="'+f.key+'"'+(UI.hsPitchSections?.[f.key]?' open':'')+'>'+
+  '<summary><strong>'+escapeHtml(f.label)+'</strong><span class="rb-pitch-preview" data-filled="'+!!text.trim()+'">'+escapeHtml(pitchPreview(text))+'</span></summary>'+
+  '<div class="rb-pitch-body"><textarea class="rb-textarea" aria-label="'+escapeHtml(f.label)+' paragraph" placeholder="Write your '+escapeHtml(f.label)+' pitch…" rows="5" maxlength="12000" data-hs-pitch-body="'+f.key+'"'+disabled+'>'+escapeHtml(text)+'</textarea>'+
+  '<div class="rb-pitch-tools"><p>Highlight text to save alternate wording for different players.</p>'+
+  '<button type="button" class="rb-btn" data-hs-add-choice="'+f.key+'"'+disabled+'>Make selected text a dropdown</button></div>'+
+  renderHSPitchChoices(f.key,draft,disabled)+'</div></details>';
+}
 function renderHSPitchEditor(){
  if(recruitingStage()!=='hs' || !SESSION?.team)return '';
  const state=ensureHSPitchesLoaded(),draft=state.draft;
- const count=draft?Object.values(draft.paragraphs).filter(x=>x.trim()).length:0;
  const disabled=state.saving || state.loading?' disabled':'';
- return '<details class="rb-card" id="rb-hs-pitch-editor"'+(UI.hsPitchEditorOpen?' open':'')+'><summary class="rb-h" style="cursor:pointer;">High School pitch library <span class="rb-stat">'+count+' / 9 values</span></summary>'+
- '<p>Save a paragraph for each value. When offering a player, build an editable draft from their top three values.</p><p style="color:var(--slate);font-size:13px;">Saved for this coach account and team across recruiting cycles. Changing teams starts a separate library; a new coach cannot see yours. Headers are added automatically. Highlight a word or phrase, then select “Make selected text a dropdown” to save alternate wording. Choose an option for each player before building their offer.</p>'+
- (draft?'<label style="display:block;margin:14px 0;">Import pitch CSV <input type="file" id="rb-hs-pitch-csv" accept=".csv,text/csv"'+disabled+' style="display:block;margin-top:6px;max-width:100%;"></label><p style="font-size:12px;color:var(--slate);">Column A: value name. Column B: paragraph. Import fills this editor; save when ready.</p>'+NZCFLHSPitchLibrary.fields.map(f=>'<details style="border-top:1px solid var(--hairline);padding:10px 0;" data-hs-pitch-section="'+f.key+'"'+(UI.hsPitchSections?.[f.key]?' open':'')+'><summary style="cursor:pointer;">'+escapeHtml(f.label)+'</summary><label style="display:block;margin-top:8px;"><span class="rb-stat" style="font-size:11px;color:var(--slate);">'+escapeHtml(f.label)+' paragraph</span><textarea class="rb-textarea" rows="6" maxlength="12000" data-hs-pitch-body="'+f.key+'"'+disabled+'>'+escapeHtml(draft.paragraphs[f.key])+'</textarea></label><button type="button" class="rb-btn" data-hs-add-choice="'+f.key+'"'+disabled+' style="margin-top:8px;">Make selected text a dropdown</button>'+renderHSPitchChoices(f.key,draft,disabled)+'</details>').join(''):'<p>'+(state.loading?'Loading your pitches…':'Your pitches could not be loaded.')+'</p>')+
- (state.error?'<p role="alert" style="color:var(--alert);">'+escapeHtml(state.error)+'</p>':'')+(state.status?'<p role="status">'+escapeHtml(state.status)+'</p>':'')+
- '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><button class="rb-btn rb-btn-gold" id="rb-save-hs-pitches"'+(!draft || state.saving || state.loading?' disabled':'')+'>'+(state.saving?'Saving…':'Save pitches')+'</button><button class="rb-btn" id="rb-reload-hs-pitches"'+disabled+'>Reload saved pitches</button></div></details>';
+ return '<details class="rb-card rb-pitch-editor rb-disclosure" id="rb-hs-pitch-editor"'+(UI.hsPitchEditorOpen?' open':'')+'>'+
+  '<summary>High School pitch library <span class="rb-stat" id="rb-pitch-progress">'+pitchProgress(draft)+'</span></summary>'+
+  '<div class="rb-pitch-tools"><div><p>Save a paragraph for each value. Offer drafts use the player’s top three values and add headers automatically.</p>'+
+  '<p>Only you can see these pitches. They carry over each cycle, with a separate library for each team.</p></div>'+
+  (draft?'<div class="rb-pitch-import"><input class="rb-file-input" type="file" id="rb-hs-pitch-csv" accept=".csv,text/csv" aria-describedby="rb-pitch-csv-hint"'+disabled+'>'+
+   '<label class="rb-btn" for="rb-hs-pitch-csv"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Import pitch CSV</label>'+
+   '<p id="rb-pitch-csv-hint">Value in column A, paragraph in B. Review before saving.</p></div>':'')+'</div>'+
+  (draft?'<div class="rb-pitch-values">'+NZCFLHSPitchLibrary.fields.map(f=>renderHSPitchSection(f,draft,disabled)).join('')+'</div>':
+   '<p>'+(state.loading?'Loading your pitches…':'Your pitches could not be loaded.')+'</p>')+
+  (state.error?'<p role="alert">'+escapeHtml(state.error)+'</p>':'')+(state.status?'<p role="status">'+escapeHtml(state.status)+'</p>':'')+
+  '<div class="rb-pitch-actions"><button class="rb-btn rb-btn-gold" id="rb-save-hs-pitches"'+(!draft?' disabled':disabled)+'>'+(state.saving?'Saving…':'Save pitches')+'</button>'+
+  '<button class="rb-btn" id="rb-reload-hs-pitches"'+disabled+'>Reload saved pitches</button></div></details>';
 }
 function renderHSPitchBuilder(target){
  if(recruitingStage()!=='hs' || !SESSION?.team)return '';
@@ -4757,17 +4861,17 @@ function renderHSPitchBuilder(target){
  const values=NZCFLHSPitchLibrary.topValues(selected);
  const walkon=NZCFLHSPitchLibrary.canWalkon(selected);
  const type=hsBuilderOfferType(selected),scholarshipTeams=hsScholarshipTeams(selected);
- const options=!target?'<label>Player name<input class="rb-input" id="rb-hs-build-name" placeholder="Enter full name" value="'+escapeHtml(UI.hsBuildName || '')+'" autocomplete="off"></label>'+((UI.hsLookupFailures || 0)>=2?'<label>Position (to distinguish matching names)<input class="rb-input" id="rb-hs-build-position" placeholder="e.g. WR" value="'+escapeHtml(UI.hsBuildPosition || '')+'"></label>':'')+'<button class="rb-btn" id="rb-hs-find-player">Find player</button>'+(UI.hsLookupError?'<p role="alert" style="color:var(--alert);margin:0;">'+escapeHtml(UI.hsLookupError)+'</p>':'')+(selected?'<p style="margin:0;">Found #'+escapeHtml(selected.rank)+' '+escapeHtml([selected.name,selected.position,selected.homestate || selected.hometown].filter(Boolean).join(' · '))+'</p>':''):'';
- return '<details style="border:1px solid var(--hairline);border-radius:8px;padding:12px;margin-bottom:12px;" id="rb-hs-pitch-builder"'+(UI.hsBuilderOpen!==false?' open':'')+'><summary style="cursor:pointer;">Build from my saved pitches</summary><div style="display:grid;gap:10px;margin-top:12px;">'+options+
+ const options=!target?'<div class="rb-builder-lookup"><label>Player name<input class="rb-input" id="rb-hs-build-name" placeholder="Enter full name" value="'+escapeHtml(UI.hsBuildName || '')+'" autocomplete="off"></label>'+((UI.hsLookupFailures || 0)>=2?'<label>Position (to distinguish matching names)<input class="rb-input" id="rb-hs-build-position" placeholder="e.g. WR" value="'+escapeHtml(UI.hsBuildPosition || '')+'"></label>':'')+'<button class="rb-btn" id="rb-hs-find-player">Find player</button></div>'+(UI.hsLookupError?'<p role="alert" style="color:var(--alert);margin:0;">'+escapeHtml(UI.hsLookupError)+'</p>':'')+(selected?'<p style="margin:0;">Found #'+escapeHtml(selected.rank)+' '+escapeHtml([selected.name,selected.position,selected.homestate || selected.hometown].filter(Boolean).join(' · '))+'</p>':''):'';
+ return '<details class="rb-card rb-disclosure rb-pitch-builder" id="rb-hs-pitch-builder"'+(UI.hsBuilderOpen!==false?' open':'')+'><summary>Build from my saved pitches</summary><div class="rb-builder-fields">'+options+
  '<label>Offer type<select class="rb-input" id="rb-hs-build-type" style="display:block;width:100%;"><option value="scholarship"'+(UI.hsBuildType!=='walkon'?' selected':'')+'>Scholarship</option>'+(walkon?'<option value="walkon"'+(UI.hsBuildType==='walkon'?' selected':'')+'>Walk-On</option>':'')+'</select></label>'+(!walkon?'<p style="font-size:12px;margin:0;color:var(--slate);">Ranks 1–500 are submitted as scholarships, including pasted drafts.</p>':'')+
  (walkon && scholarshipTeams.length?'<p class="rb-hs-scholarship-warning" role="status">They have scholarship offers from '+escapeHtml(scholarshipTeams.join(', '))+'.</p>':'')+
  '<p style="font-size:12px;margin:0;color:var(--slate);">'+(selected?'Top values: '+escapeHtml(values.map(f=>f.label).join(' · ') || 'Not available'):'Choose a player to see their top values.')+'</p>'+
  (state.draft && JSON.stringify(state.draft)!==JSON.stringify(state.library)?'<p role="status" style="color:var(--gold);">Your pitch library has unsaved changes. Save them to use the new dropdowns.</p><button class="rb-btn" id="rb-hs-save-use"'+(state.saving?' disabled':'')+'>'+(state.saving?'Saving…':'Save &amp; use changes')+'</button>':'')+
  renderHSWording(selected,state.draft || state.library)+
  renderHSVisits(selected)+
- '<p style="font-size:12px;margin:0;">Edit your draft below before posting, including player-specific promises and visits. Manage or import your saved paragraphs in My Offers.</p>'+
+ '<p style="font-size:12px;margin:0;">Edit promises in the draft below. Manage saved pitches in My Offers.</p>'+
  (state.error?'<p role="alert" style="color:var(--alert);">'+escapeHtml(state.error)+' <button class="rb-btn" id="rb-retry-hs-pitches">Retry</button></p>':'')+
- '<button type="button" class="rb-btn" id="rb-build-hs-pitch"'+(!state.loaded || state.loading || UI.submitting || offersLocked()?' disabled':'')+'>'+(state.loading?'Loading pitches…':'Build offer draft')+'</button>'+
+ '<button type="button" class="rb-btn rb-btn-gold" id="rb-build-hs-pitch"'+(!state.loaded || state.loading || UI.submitting || offersLocked()?' disabled':'')+'>'+(state.loading?'Loading pitches…':'Build offer draft')+'</button>'+
  (walkon && type==='walkon'?'<button type="button" class="rb-btn" id="rb-build-hs-pitchless"'+(UI.submitting || offersLocked()?' disabled':'')+'>Build pitchless offer draft</button><p style="font-size:12px;margin:0;color:var(--slate);">Team and player name, then Walk-On. No saved paragraphs or promises. Selected visits are included.</p>':'')+'</div></details>';
 }
 function hsScholarshipTeams(p){
@@ -4820,7 +4924,14 @@ function bindHSPitches(){
  fitHSPitchOptions();
  const editor=document.getElementById('rb-hs-pitch-editor');if(editor)editor.ontoggle=()=>{UI.hsPitchEditorOpen=editor.open;fitHSPitchOptions();};
  document.querySelectorAll('[data-hs-pitch-section]').forEach(el=>el.ontoggle=()=>{UI.hsPitchSections ||= {};UI.hsPitchSections[el.dataset.hsPitchSection]=el.open;fitHSPitchOptions();});
- document.querySelectorAll('[data-hs-pitch-body]').forEach(el=>el.oninput=()=>{currentHSPitches().draft.paragraphs[el.dataset.hsPitchBody]=el.value;});
+ document.querySelectorAll('[data-hs-pitch-body]').forEach(el=>el.oninput=()=>{
+  const draft=currentHSPitches().draft;
+  draft.paragraphs[el.dataset.hsPitchBody]=el.value;
+  const preview=el.closest('[data-hs-pitch-section]').querySelector('.rb-pitch-preview');
+  preview.textContent=pitchPreview(el.value);
+  preview.dataset.filled=!!el.value.trim();
+  document.getElementById('rb-pitch-progress').innerHTML=pitchProgress(draft);
+ });
  document.querySelectorAll('[data-hs-add-choice]').forEach(button=>{
   button.onmousedown=e=>e.preventDefault();
   button.onclick=()=>{
@@ -5067,37 +5178,44 @@ async function loadCoachHistory(cycle,refresh=false){
 function renderCoachHistory(){
   const state=coachHistoryState(),labels={hs:'High School',transfer:'Transfers',cpr:'CPR'};
   let html=renderListPageHeading('My Recruiting History','Past commits follow your Discord account across schools.');
-  html+='<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
   if(state.archives?.length){
-    html+='<label for="rb-history-cycle" style="display:block;margin-bottom:8px;">Recruiting cycle</label><select class="rb-input" id="rb-history-cycle">';
+    html+='<div class="rb-history-tools rb-card"><label>Recruiting cycle<select class="rb-input" id="rb-history-cycle">';
     state.archives.forEach(a=>{html+='<option value="'+escapeHtml(a.id)+'"'+(state.selected===a.id?' selected':'')+'>'+escapeHtml(a.season+' · '+(labels[a.stage] || a.stage))+'</option>';});
-    html+='</select>';
+    html+='</select></label>';
+    if(state.data?.total)html+='<div class="rb-card" data-history-filters>'+renderOwnTypeFilter('history',state.data.cycle.stage,state.offerType)+'<input class="rb-input" id="rb-history-search" aria-label="Search recruiting history by player, school, position or promise" placeholder="Search past commits" value="'+escapeHtml(state.search)+'"></div>';
+    html+='</div>';
+  }else if(!state.archives && !state.loading && !state.error){
+    html+='<button class="rb-btn" id="rb-history-load">Load history</button>';
   }
-  if(!state.archives && !state.loading && !state.error)html+='<button class="rb-btn" id="rb-history-load">Load history</button>';
-  html+='</div>';
   if(state.loading)return html+'<p role="status">Loading your recruiting history…</p>';
   if(state.error)return html+'<div class="rb-card" role="alert" style="padding:20px;">'+escapeHtml(state.error)+' <button class="rb-btn" id="rb-history-retry">Retry</button></div>';
   if(state.archives && !state.archives.length)return html+'<div class="rb-card" style="padding:24px;">No cycles have been archived yet.</div>';
   if(!state.data)return html;
   if(!state.data.total)return html+'<div class="rb-card" style="padding:24px;">No commits are linked to your coach account in this cycle. Choose another cycle to view more history.</div>';
-  html+='<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">'+renderOwnTypeFilter('history',state.data.cycle.stage,state.offerType)+'<input class="rb-input" id="rb-history-search" aria-label="Search recruiting history" placeholder="Search players, schools, positions, or promises" value="'+escapeHtml(state.search)+'"></div>';
   for(const school of state.data.schools){
-    html+='<section style="margin-bottom:24px;"><h3 style="display:flex;align-items:center;gap:10px;">'+renderTeamLogo(getTeamBranding(school.team))+'<span>'+escapeHtml(school.team)+' <span style="color:var(--slate);font-size:13px;">('+school.commits.length+')</span></span></h3>';
+    const brand=getTeamBranding(school.team);
+    html+='<section class="rb-history-school" style="--school:'+teamBorderColor(brand)+'"><h2 class="rb-h">'+renderTeamLogo(brand,24)+
+      '<span>'+escapeHtml(school.team)+'</span><span class="rb-stat">'+school.commits.length+' commit'+(school.commits.length===1?'':'s')+'</span></h2>';
     for(const p of school.commits){
       const promiseSearch=p.offers.flatMap(o=>cleanDisplayPromises(o).map(pr=>[pr.text,titleForPromise(o,pr),pr.category].filter(Boolean).join(' ').replace(/_/g,' '))).join(' ');
       const search=[school.team,p.rank,p.name,p.position,p.homestate,p.hometown,promiseSearch,...p.offers.map(o=>o.text)].join(' ').toLowerCase();
       const type=['scholarship','walkon'].includes(p.commitType)?p.commitType:NZCFLAutoCommits.offerKind({recruitingStage:state.data.cycle.stage},p,p.offers[0]);
       const href='/archives.html?cycle='+encodeURIComponent(state.data.cycle.id)+'&player='+encodeURIComponent(p.id);
-      html+='<details class="rb-card" data-history-commit="1" data-own-offer-type="'+type+'" data-search="'+escapeHtml(search)+'" style="padding:14px 18px;margin-bottom:10px;"><summary style="cursor:pointer;"><strong>'+escapeHtml(p.name)+'</strong> <span class="rb-stat" style="color:var(--slate);">'+escapeHtml([p.position,p.rating,p.homestate].filter(Boolean).join(' · '))+'</span></summary><p><a href="'+href+'" target="_blank" rel="noopener noreferrer">View archived player</a></p>';
+      const rank=state.data.cycle.stage==='hs' && p.rank?'<span class="rb-rank">#'+escapeHtml(p.rank)+'</span>':'';
+      const metadata=[p.position,p.rating,p.homestate || p.hometown].filter(Boolean).join(' · ');
+      const badge=state.data.cycle.stage==='transfer'?'':'<span class="rb-tag">'+(type==='walkon'?'Walk-On':'Scholarship')+'</span>';
+      html+='<details class="rb-card rb-history-commit" data-history-commit="1" data-own-offer-type="'+type+'" data-search="'+escapeHtml(search)+'">'+
+        '<summary>'+rank+'<span class="rb-history-player"><strong>'+escapeHtml(p.name)+'</strong><span class="rb-stat">'+escapeHtml(metadata)+'</span></span>'+badge+'</summary>'+
+        '<div class="rb-history-body"><a class="rb-btn" href="'+href+'" target="_blank" rel="noopener noreferrer">View archived player <span aria-hidden="true">↗</span></a>';
       for(const offer of p.offers){
         if(state.data.cycle.stage!=='transfer')html+='<div style="margin:12px 0;">'+renderPromiseChips([offer])+'</div>';
         html+='<div style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6;">'+formatOfferText(offer.text,cleanDisplayPromises(offer))+'</div>';
       }
-      html+='</details>';
+      html+='</div></details>';
     }
     html+='</section>';
   }
-  return html;
+  return html+'<p id="rb-history-empty" role="status" hidden>No commits match these filters.</p>';
 }
 function renderMyCommits(){
   if (!coachHistoryOwner()){
@@ -5140,7 +5258,7 @@ function renderTeamOffers(){
     html += '<div class="rb-card" data-my-offer-card="1" data-own-offer-type="' + NZCFLAutoCommits.offerKind(DB,p,o) + '" data-position-bucket="' + escapeHtml(bucket) + '" data-search="' + escapeHtml(searchText) + '" style="padding:12px 16px;">';
     html += '<details>';
     html += '<summary class="rb-offer-summary rb-team-offer-summary" style="list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;">';
-    html += '<span style="min-width:0;display:flex;align-items:baseline;gap:10px;white-space:nowrap;overflow:hidden;">' +
+    html += '<span style="min-width:0;display:flex;align-items:center;gap:10px;white-space:nowrap;overflow:hidden;">' +
       '<span class="rb-rank">' + recruitNumber(p) + '</span>' +
       '<strong data-open-prospect="' + escapeHtml(row.prospectId) + '" title="' + escapeHtml(p.name || '') + '" style="overflow:hidden;text-overflow:ellipsis;color:var(--chalk);cursor:pointer;">' + renderRecruitName(p.name || 'Unknown prospect', 24) + '</strong>' +
       '<span class="rb-stat" style="color:var(--slate);font-size:13px;flex:0 0 auto;">' + escapeHtml(p.position || '') + (p.rating ? '<span class="rb-recruit-rating"> &middot; ' + escapeHtml(p.rating) + '</span>' : '') + '</span>' +
@@ -5328,20 +5446,34 @@ function recapScope(){
 function syncCoachRecap(){
   if(!SESSION?.discordId || !SESSION.team || !globalThis.NZCFLCoachRecap || settingsDraft || !UI.leagueVerified || !apiAvailable())return;
   const scope=recapScope();
-  if(UI.coachRecap?.scope===scope)return;
+  if(UI.coachRecap?.scope===scope){
+    const recap=UI.coachRecap;
+    if(recap.error && recap.errorView!==UI.view && ['feed','watchlist','myoffers'].includes(UI.view))void loadCoachRecap('open');
+    return;
+  }
   UI.coachRecap={scope,focus:'wins',page:0,watchCollapsed:true};
   void loadCoachRecap('open');
 }
 async function loadCoachRecap(action){
   const recap=UI.coachRecap;
   if(!recap || recap.busy || recap.scope!==recapScope() || !SESSION?.team)return;
+  const view=UI.view;
   recap.busy=true;recap.error='';
-  const body={action,owner:SESSION.discordId,team:SESSION.team,cycleKey:watchlistCycleKey(),boardVersion:DB.updatedAt,version:recap.version};
+  const request=action=>offerRequest('/api/coach-recap',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action,owner:SESSION.discordId,team:SESSION.team,cycleKey:watchlistCycleKey(),boardVersion:DB.updatedAt,
+      version:recap.version,reviewedAt:recap.baseline?.at})},15000,'The recap took too long to load.');
   try{
-    const {response,data}=await offerRequest('/api/coach-recap',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)},15000,'The recap took too long to load.');
-    if(!response.ok || !data.ok || data.cycleKey!==body.cycleKey)throw Error(data.error || 'Recap unavailable.');
+    let {response,data}=await request(action);
+    if(action==='seen' && response.status===409){
+      // Another device or the board moved on. Reopen for review without
+      // acknowledging any new activity the coach has not actually seen.
+      await syncLeagueState(false,{force:true});
+      if(recap!==UI.coachRecap || recap.scope!==recapScope()){renderAfterWatchlist();return;}
+      ({response,data}=await request('open'));
+    }
+    if(!response.ok || !data.ok || data.cycleKey!==watchlistCycleKey())throw Error(data.error || 'Recap unavailable.');
     Object.assign(recap,{baseline:data.baseline,version:data.version,page:0,full:false,expanded:''});
-  }catch(error){recap.error=error.message;}
+  }catch(error){recap.error=error.message;recap.errorView=view;}
   finally{
     recap.busy=false;
     if(recap===UI.coachRecap && recap.scope===recapScope() && ['feed','watchlist','myoffers'].includes(UI.view))renderAfterWatchlist();
@@ -5351,9 +5483,10 @@ function renderCoachRecap({offersOnly=false,resultsOnly=false}={}){
   const watchOnly=UI.view==='watchlist';
   const recap=UI.coachRecap;
   if(!SESSION?.team || !recap || recap.scope!==recapScope())return '';
-  if(!recap.version)return recap.error?'<div class="rb-recap-error" role="alert">'+escapeHtml(recap.error)+' <button class="rb-btn" data-recap="retry">Retry</button></div>':'';
+  const error=recap.errorView===UI.view?recap.error:'';
+  if(!recap.version)return error?'<div class="rb-recap-error" role="alert">'+escapeHtml(error)+' <button class="rb-btn" data-recap="retry">Retry</button></div>':'';
   return NZCFLCoachRecap.render({state:DB,team:SESSION.team,watchlist:UI.watchlistIds,watchReady:UI.watchlistLoaded,watchError:UI.watchlistError,
-    recap:{...recap,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,offersOnly,resultsOnly,escape:escapeHtml,brand:getTeamBranding});
+    recap:{...recap,error,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,offersOnly,resultsOnly,escape:escapeHtml,brand:getTeamBranding});
 }
 // Keep the search fields and the rest of the board mounted when changing results.
 function refreshActivityResults(results){
@@ -5947,7 +6080,7 @@ function renderEarlyDeclareesSettings(){
   const cap=DB.scholarshipCapacity,imported=cap?.earlyDeclarees;
   const rows=UI.earlyDeclareesResult?.rows || Object.entries(imported?.counts || {}).map(([key,count])=>({team:cap.teams[key]?.team || key,count,after:NZCFLAutoCommits.remaining(DB,key,'scholarship')})).sort((a,b)=>a.team.localeCompare(b.team));
   const disabled=!cap || cap.stage!==recruitingStage() || UI.earlyDeclareesLoading || UI.capacityLoading;
-  let html='<details class="rb-auto-capacity rb-early-declarees"'+(UI.earlyDeclareesResult || UI.earlyDeclareesStatus || UI.earlyDeclareesError?' open':'')+'><summary>Early declarees'+(imported?' · '+Object.values(imported.counts).reduce((sum,n)=>sum+n,0)+' imported':'')+'</summary>';
+  let html='<details class="rb-auto-capacity rb-early-declarees rb-subpanel"'+(UI.earlyDeclareesResult || UI.earlyDeclareesStatus || UI.earlyDeclareesError?' open':'')+'><summary>Early declarees'+(imported?' · '+Object.values(imported.counts).reduce((sum,n)=>sum+n,0)+' imported':'')+'</summary>';
   html+='<p class="rb-auto-note">Upload the full Early Entries CSV: column H = Team, column I = EEs. Each early declaree reduces scholarships in use by one, freeing one spot. Offers automatically rescinded at the scholarship cap, including Bucks, become active again when room opens. Coach rescinds stay rescinded; conditional rules still apply.</p>';
   html+='<input type="file" class="rb-file-input" id="rb-early-declarees-csv" accept=".csv,text/csv"'+(disabled?' disabled':'')+' /><label class="rb-file-label" for="rb-early-declarees-csv">'+(UI.earlyDeclareesLoading?'Reading CSV…':'Import early-declaree CSV')+'</label>';
   html+='<p class="rb-auto-note">'+(!cap || cap.stage!==recruitingStage()?'Read scholarship starting counts above first. ':'')+'Reimporting replaces this class’s early-declaree totals; missing teams return to zero. It never adds the same departures twice.</p>';
@@ -5955,7 +6088,7 @@ function renderEarlyDeclareesSettings(){
   if(UI.earlyDeclareesError)html+='<p class="rb-auto-note" role="alert" style="color:var(--alert)">'+escapeHtml(UI.earlyDeclareesError)+'</p>';
   if(UI.earlyDeclareesStatus)html+='<p class="rb-auto-note" role="status">'+escapeHtml(UI.earlyDeclareesStatus)+'</p>';
   if(rows.length)html+='<div class="rb-early-declarees-table"><table><caption>Scholarship availability, including Bucks</caption><thead><tr><th scope="col">Team</th><th scope="col">EEs</th><th scope="col">Open spots</th><th scope="col">Restored</th></tr></thead><tbody>'+rows.map(row=>'<tr><th scope="row">'+escapeHtml(row.team)+'</th><td>'+row.count+'</td><td>'+(row.before===undefined?'':row.before+' → ')+(row.after ?? '—')+'</td><td>'+(row.restored ?? '—')+'</td></tr>').join('')+'</tbody></table></div>';
-  if(UI.earlyDeclareesResult?.restored.length)html+='<details class="rb-auto-rescinds"><summary>Restored cap rescinds</summary><ul>'+UI.earlyDeclareesResult.restored.map(row=>'<li>'+escapeHtml(row.team)+' · '+escapeHtml(row.name)+'</li>').join('')+'</ul></details>';
+  if(UI.earlyDeclareesResult?.restored.length)html+='<details class="rb-auto-rescinds rb-subpanel"><summary>Restored cap rescinds</summary><ul>'+UI.earlyDeclareesResult.restored.map(row=>'<li>'+escapeHtml(row.team)+' · '+escapeHtml(row.name)+'</li>').join('')+'</ul></details>';
   return html+'</details>';
 }
 function stageAutoCommits(){
@@ -5978,7 +6111,7 @@ function renderAutoCommitResults(){
   html+='<p class="rb-auto-note">Lowest overall first; ties use potential, then name.</p>';
   if(result.commits.length)html+='<div class="rb-auto-results">'+result.commits.map(row=>'<div class="rb-auto-result"><div><strong>'+escapeHtml(row.name)+'</strong><span>'+escapeHtml(row.position)+' · '+row.overall+'/'+(row.potential ?? '—')+'</span></div><div class="rb-auto-team">'+renderTeamLogo(getTeamBranding(row.team) || {},28)+'<strong>'+escapeHtml(row.team)+'</strong></div></div>').join('')+'</div>';
   else html+='<p class="rb-auto-note">No uncommitted '+label+' autos.</p>';
-  if(result.rescinds.length)html+='<details class="rb-auto-rescinds"><summary>'+result.rescinds.length+' cap / conditional rescinds</summary><ul>'+result.rescinds.map(row=>'<li>'+escapeHtml(DB.prospects[row.prospectId]?.name || row.prospectId)+' · '+escapeHtml(row.team)+'</li>').join('')+'</ul></details>';
+  if(result.rescinds.length)html+='<details class="rb-auto-rescinds rb-subpanel"><summary>'+result.rescinds.length+' cap / conditional rescinds</summary><ul>'+result.rescinds.map(row=>'<li>'+escapeHtml(DB.prospects[row.prospectId]?.name || row.prospectId)+' · '+escapeHtml(row.team)+'</li>').join('')+'</ul></details>';
   if(result.commits.length || result.rescinds.length)html+='<button class="rb-btn rb-btn-gold" id="rb-apply-autos">'+(result.commits.length?'Apply '+result.commits.length+' '+label+' autos':'Apply cap rescinds')+'</button><span class="rb-auto-save-note">Publishes with Save changes.</span>';
   return html;
 }
@@ -6011,7 +6144,7 @@ function renderAutoCommitSettings(){
   const cap=DB.scholarshipCapacity,totals=NZCFLAutoCommits.counts(DB);
   const hasCommits=Object.values(totals.scholarship).some(n=>n>0);
   let html='<section class="rb-card rb-auto-settings"><div class="rb-h">Auto-commits</div>';
-  html+='<details class="rb-auto-capacity"'+(!cap?' open':'')+'><summary>Scholarship balances'+(cap?' · '+Object.keys(cap.teams).length+' balances saved':'')+'</summary>';
+  html+='<details class="rb-auto-capacity rb-subpanel"'+(!cap?' open':'')+'><summary>Scholarship balances'+(cap?' · '+Object.keys(cap.teams).length+' balances saved':'')+'</summary>';
   html+='<p class="rb-auto-note">'+(recruitingStage()==='hs'?'Upcoming-class balances from column D':'Current-year balances from column E')+'; website commits are deducted automatically.</p>';
   html+='<div class="rb-auto-source"><input class="rb-input" id="rb-capacity-source" aria-label="Scholarship counts sheet" value="'+escapeHtml(cap?.source || DEFAULT_CAPACITY_SHEET)+'" /><button class="rb-btn" id="rb-capacity-read"'+(UI.capacityLoading || hasCommits?' disabled':'')+'>'+(UI.capacityLoading?'Reading…':'Read starting counts')+'</button></div>';
   if(hasCommits)html+='<p class="rb-auto-note">Starting counts are frozen while scholarship commitments exist.</p>';
@@ -6115,7 +6248,7 @@ function renderClassSetup(){
   if (DB.commitUpdatedAt) html += '<span class="rb-stat" style="font-size:12px;color:var(--slate);">Last update: ' + escapeHtml(new Date(DB.commitUpdatedAt).toLocaleString()) + '</span>';
   html += '</div>';
   }
-  html += '<details style="margin-top:14px;border-top:1px solid var(--hairline);padding-top:14px;" '+(UI.pastedCommitsOpen?'open':'')+' id="rb-paste-commits-panel"><summary style="cursor:pointer;">Mass manual push</summary><p style="font-size:13px;color:var(--slate);">Paste commitment messages from Discord. Existing manual overrides stay in effect.</p><textarea class="rb-textarea" id="rb-paste-commits" rows="7" style="width:100%;box-sizing:border-box;" placeholder="Paste commitments here" '+(UI.submitting?'disabled':'')+'>'+escapeHtml(UI.pastedCommits || '')+'</textarea><button class="rb-btn rb-btn-gold" id="rb-push-pasted-commits" style="margin-top:10px;" '+(UI.submitting?'disabled':'')+'>'+(UI.submitting?'Importing…':'Push commitments')+'</button><div role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;">'+escapeHtml(UI.pastedCommitResult || '')+'</div></details>';
+  html += '<details class="rb-subpanel" style="margin-top:14px;border-top:1px solid var(--hairline);padding-top:14px;" '+(UI.pastedCommitsOpen?'open':'')+' id="rb-paste-commits-panel"><summary style="cursor:pointer;">Mass manual push</summary><p style="font-size:13px;color:var(--slate);">Paste commitment messages from Discord. Existing manual overrides stay in effect.</p><textarea class="rb-textarea" id="rb-paste-commits" rows="7" style="width:100%;box-sizing:border-box;" placeholder="Paste commitments here" '+(UI.submitting?'disabled':'')+'>'+escapeHtml(UI.pastedCommits || '')+'</textarea><button class="rb-btn rb-btn-gold" id="rb-push-pasted-commits" style="margin-top:10px;" '+(UI.submitting?'disabled':'')+'>'+(UI.submitting?'Importing…':'Push commitments')+'</button><div role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;">'+escapeHtml(UI.pastedCommitResult || '')+'</div></details>';
   if (seasonEnd){
     html += '<div class="rb-stat" style="font-size:12px;color:var(--slate);margin-top:8px;">' + escapeHtml(stageConfig.shortLabel) + ' recruiting ended' + (seasonEnd.season ? ' for ' + escapeHtml(seasonEnd.season) : '') + '.</div>';
   }
@@ -6237,14 +6370,14 @@ function renderProspectDetail(){
   const returnLabel = returnView === 'watchlist' ? 'Back to My Watchlist' : (returnView === 'myoffers' ? 'Back to My Offers' : (returnView === 'mycommits' ? 'Back to My Commits' : (returnView === 'teamcommits' ? 'Back to Team Commits' : (returnView === 'teamoffers' ? 'Back to Team Offers' : 'Back to board'))));
   let html = '<div style="margin-bottom:16px;"><button class="rb-btn" data-nav="' + escapeHtml(returnView) + '">&larr; ' + escapeHtml(returnLabel) + '</button></div>';
   if(recruitingStage()==='cpr' && canUseDangerZone())html+='<div style="display:flex;justify-content:flex-end;margin-bottom:12px;"><button class="rb-btn rb-btn-danger" id="rb-remove-player" data-player="'+escapeHtml(p.id)+'">Remove player thread</button></div>';
-  html += '<div class="rb-card rb-profile-card" style="padding:18px 20px;margin-bottom:14px;' + (p.transferFrom ? transferCardStyle(p) : (p.commitTeam ? committedCardStyle(p.commitTeam) : '')) + '">';
+  html += '<div class="rb-card rb-profile-card" style="' + (p.transferFrom ? transferCardStyle(p) : (p.commitTeam ? committedCardStyle(p.commitTeam) : '')) + '">';
   html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">';
   html += '<div style="min-width:0;flex:1 1 420px;">';
   if (ownCommit) html += '<div class="rb-own-commit"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 8 3 3 7-7"/></svg><span>Committed to your team</span></div>';
   html += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><div class="rb-h' + (ownCommit ? ' rb-prospect-title-owned' : '') + '" style="overflow-wrap:anywhere;">' + (recruitNumber(p) ? recruitNumber(p) + ' ' : '') + escapeHtml(p.name) + '</div>' + (canUseDangerZone()?'<button type="button" class="rb-btn" id="rb-rename-player" data-player="'+escapeHtml(p.id)+'" style="font-size:11px;padding:5px 9px;">Rename</button>':'')+'</div>';
   html += '<div class="rb-stat" style="font-size:13px;color:var(--slate);margin-top:4px;">' + escapeHtml(p.position) + (p.rating ? ' &middot; ' + escapeHtml(p.rating) : '') + (p.hometown && recruitingStage() !== 'cpr' ? ' &middot; ' + escapeHtml(p.hometown) : '') + '</div>';
   html += '</div>';
-  html += '<div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;">' + renderPitchBadge(p) +
+  html += '<div class="rb-profile-actions">' + renderPitchBadge(p) +
     (SESSION && !p.commitTeam ? (sessionOffer ? '<button class="rb-btn" disabled title="Your team already has an offer on this recruit">Offer submitted</button>' : (offersLocked() ? '<button class="rb-btn" disabled title="Offers are locked">Offers locked</button>' : '<button class="rb-btn rb-btn-gold" data-open-submit="' + escapeHtml(p.id) + '">Submit offer</button>')) : '') +
     renderQuickWalkon(p) +
     (p.commitTeam ? renderCommittedTag(p.commitTeam, true, { view: 'prospect', prospectId: p.id, label: p.name }) : '') +
@@ -6437,7 +6570,7 @@ function renderOfferBlock(o, opts){
       html += '<div style="border-top:1px solid var(--hairline);padding-top:6px;font-size:11px;color:var(--slate);line-height:1.45;">';
       html += '<div class="rb-stat" style="color:var(--gold);">' + escapeHtml(new Date(entry.editedAt).toLocaleString()) + '</div>';
       (entry.changes || []).forEach(function(change){ html += '<div>' + escapeHtml(NZCFLOfferAmendments.readableEditChange(change)) + '</div>'; });
-      if(entry.beforeText!=null)html+='<details><summary>View original and revised pitch</summary><h4>Before</h4><div style="white-space:pre-wrap;">'+escapeHtml(entry.beforeText)+'</div><h4>After</h4><div style="white-space:pre-wrap;">'+escapeHtml(entry.afterText)+'</div></details>';
+      if(entry.beforeText!=null)html+='<details class="rb-subpanel"><summary>View original and revised pitch</summary><h4>Before</h4><div style="white-space:pre-wrap;">'+escapeHtml(entry.beforeText)+'</div><h4>After</h4><div style="white-space:pre-wrap;">'+escapeHtml(entry.afterText)+'</div></details>';
       html += '</div>';
     });
     html += '</div></details>';
@@ -6498,8 +6631,8 @@ function renderSubmitModal(){
       (target ? 'Paste one offer sheet as-is. This will post directly to ' + (recruitNumber(target) ? recruitNumber(target) + ' ' : '') + renderRecruitName(target.name) + ', detect visits, and file your team name automatically.' : 'Paste one offer sheet as-is. We\'ll match it to the right prospect, detect visits, and file your team name automatically.'));
   const placeholder = pitchOffer ? 'Write or paste your pitch here' : 'Paste your auto-offer sheet output here';
   return '<div id="rb-submit-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:150;overscroll-behavior:none;" data-close-modal="1">' +
-    '<div id="rb-submit-dialog" class="rb-card" role="dialog" aria-modal="true" aria-label="Submit offer" tabindex="-1" style="padding:24px;width:520px;max-width:90vw;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;" onclick="event.stopPropagation()">' +
-      '<div class="rb-h" style="font-size:16px;margin-bottom:4px;">Submit offer</div>' +
+    '<div id="rb-submit-dialog" class="rb-card" role="dialog" aria-modal="true" aria-label="Submit offer" tabindex="-1" style="max-height:calc(100dvh - 32px);overflow-y:auto;" onclick="event.stopPropagation()">' +
+      '<div class="rb-h" style="font-size:21px;margin-bottom:4px;">Submit offer</div>' +
       '<div style="font-size:12px;color:var(--slate);margin-bottom:12px;">' +
         submitHelp +
       '</div>' +
@@ -6627,7 +6760,7 @@ function renderMassRescindModal(){
       const isChecked = !Array.isArray(pending.selectedKeys) || selected[key];
       html += '<label class="rb-card" style="padding:10px 12px;background:var(--panel-alt);display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;cursor:pointer;">';
       html += '<input type="checkbox" class="rb-mass-rescind-check" data-prospect-id="' + escapeHtml(row.prospectId) + '" data-offer-id="' + escapeHtml(row.offer.id) + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:var(--alert);" />';
-      html += '<span style="min-width:0;display:flex;align-items:baseline;gap:8px;white-space:nowrap;overflow:hidden;">' +
+      html += '<span style="min-width:0;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;">' +
         '<span class="rb-rank">' + recruitNumber(p) + '</span>' +
         '<strong title="' + escapeHtml(p.name || '') + '" style="overflow:hidden;text-overflow:ellipsis;">' + renderRecruitName(p.name || 'Unknown prospect') + '</strong>' +
         '<span class="rb-stat" style="color:var(--slate);font-size:12px;flex:0 0 auto;">' + escapeHtml(p.position || '') + (p.rating ? ' · ' + escapeHtml(p.rating) : '') + '</span>' +
@@ -6699,7 +6832,7 @@ function renderTeamAdminModal(){
     html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">';
     html += '<button class="rb-btn rb-btn-danger" id="rb-modal-remove-team">Remove coach</button>';
     html += '</div>';
-    html += '<details style="margin-bottom:16px;"><summary>Replace Discord account</summary><p style="font-size:13px;color:var(--slate);">Use this when the same coach changes accounts. All offers and commitments stay with the team.</p><label>New Discord user ID<input class="rb-input" id="rb-replacement-discord" inputmode="numeric" /></label><button class="rb-btn" id="rb-replace-account" style="margin-top:8px;">Replace account now</button><p id="rb-replacement-status" role="status"></p></details>';
+    html += '<details class="rb-subpanel" style="margin-bottom:16px;"><summary>Replace Discord account</summary><p style="font-size:13px;color:var(--slate);">Use this when the same coach changes accounts. All offers and commitments stay with the team.</p><label>New Discord user ID<input class="rb-input" id="rb-replacement-discord" inputmode="numeric" /></label><button class="rb-btn" id="rb-replace-account" style="margin-top:8px;">Replace account now</button><p id="rb-replacement-status" role="status"></p></details>';
     html += '<label><span class="rb-stat" style="font-size:11px;color:var(--slate);">Move coach to</span><input class="rb-input" id="rb-team-change-input" placeholder="Type team name" value="' + escapeHtml(UI.teamChangeTeam || '') + '" list="rb-team-change-options" /></label>';
     html += '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;">';
     html += '<button class="rb-btn" id="rb-team-change-cancel">Cancel</button>';
@@ -6907,7 +7040,7 @@ function bindEvents(){
     if (boardCards) boardCards.style.display = q ? 'none' : 'flex';
     if (playerResults){
       playerResults.style.display = q ? 'flex' : 'none';
-      playerResults.innerHTML = renderBoardSearchResults(q);
+      updateTeamResults(playerResults,renderBoardSearchResults(q));
     }
   }
   bindFloatingSubmit();
@@ -7478,7 +7611,16 @@ function bindEvents(){
   const historySearch=document.getElementById('rb-history-search');
   function applyHistoryFilters(){
     const state=coachHistoryState(),query=state.search.toLowerCase().trim(),type=state.data?.cycle.stage==='transfer'?'':state.offerType;
-    document.querySelectorAll('[data-history-commit]').forEach(card=>{card.style.display=(!type || card.getAttribute('data-own-offer-type')===type) && (card.getAttribute('data-search') || '').includes(query)?'':'none';});
+    let visible=0;
+    document.querySelectorAll('[data-history-commit]').forEach(card=>{
+      const match=(!type || card.getAttribute('data-own-offer-type')===type) && (card.getAttribute('data-search') || '').includes(query);
+      card.style.display=match?'':'none';
+      if(match)visible++;
+    });
+    document.querySelectorAll('.rb-history-school').forEach(school=>{
+      school.hidden=Array.from(school.querySelectorAll('[data-history-commit]')).every(card=>card.style.display==='none');
+    });
+    const empty=document.getElementById('rb-history-empty');if(empty)empty.hidden=visible>0;
   }
   if(historySearch){
     historySearch.oninput=()=>{coachHistoryState().search=historySearch.value;applyHistoryFilters();};
@@ -7513,7 +7655,7 @@ function bindEvents(){
       UI.teamLinkQuery = linkTeamInput.value;
       const slot = document.getElementById('rb-team-results-slot');
       if (slot) {
-        slot.innerHTML = renderTeamAutocomplete(UI.teamLinkQuery);
+        updateTeamResults(slot,renderTeamAutocomplete(UI.teamLinkQuery));
         bindTeamOptionClicks();
       }
     };

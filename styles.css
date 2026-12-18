@@ -51,32 +51,28 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
 .rb-btn-gold { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
 .rb-btn-gold:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .rb-back-top {
-  position: fixed;
-  top: 18px;
-  left: 50%;
-  z-index: 100;
-  background: #F2F2F0;
-  color: #202224;
-  border-color: #F2F2F0;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.24);
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, -12px);
-  visibility: hidden;
-  transition: opacity .16s, transform .16s, visibility .16s, background .15s, border-color .15s;
+  position:fixed; right:max(14px,calc((100vw - 1424px) / 2)); bottom:calc(16px + env(safe-area-inset-bottom));
+  z-index:15; width:44px; height:44px; padding:0; display:grid; place-items:center;
+  color:var(--chalk); background:var(--panel-alt); border-color:#565e69; box-shadow:0 4px 16px #0006;
+  opacity:0; pointer-events:none; visibility:hidden; transform:translateY(8px);
+  transition:opacity .16s, transform .16s, visibility .16s;
 }
-.rb-back-top:hover { background: #fff; border-color: #fff; }
-.rb-back-top-visible {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate(-50%, 0);
-  visibility: visible;
-}
+.rb-back-top:hover { color:var(--gold); border-color:var(--gold-dim); }
+.rb-back-top-visible { opacity:1; pointer-events:auto; visibility:visible; transform:none; }
+.rb-root:has([aria-modal="true"]) .rb-back-top { visibility:hidden; }
+.rb-root:has(.rb-settings-save) .rb-back-top { bottom:calc(88px + env(safe-area-inset-bottom)); }
 .rb-card { background:var(--panel); border:1px solid var(--hairline); border-radius:var(--card-radius); }
 .rb-input, .rb-textarea {
   font-family: var(--ui); background: var(--ink); color: var(--chalk);
   border: 1px solid var(--hairline); border-radius:var(--control-radius); padding:10px 13px; font-size: 14px; width: 100%;
 }
+/* Keep long choices inside their field, including the native iOS picker. */
+select.rb-input {
+  appearance:none; min-width:0; max-width:100%; padding-right:30px; text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%23aab0b9' stroke-width='1.7' d='m1 1 5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 10px center;
+}
+@media(forced-colors:active) { select.rb-input { appearance:auto; background-image:none; } }
 @media(max-width:760px){ .rb-input, .rb-textarea { font-size:16px; } }
 .rb-input:focus, .rb-textarea:focus { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
 .rb-root :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
@@ -224,7 +220,7 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
 .rb-my-offer-meta {
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   white-space: nowrap;
   overflow: hidden;
@@ -335,7 +331,8 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
   background:var(--panel); cursor:pointer; transition:color .15s,background .15s,border-color .15s;
 }
 .rb-nav-logout:hover, .rb-nav-logout:focus-visible { color:var(--chalk); background:var(--panel-alt); border-color:#575f6b; }
-.rb-nav-actions { display: flex; gap: 30px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--hairline); }
+.rb-nav-actions { display: flex; gap: 30px; overflow-x:auto; scrollbar-width:none; border-bottom:1px solid var(--hairline); }
+.rb-nav-actions::-webkit-scrollbar { display:none; height:0; }
 .rb-nav-link { white-space:nowrap; text-decoration:none; flex: 0 0 auto; position: relative; padding: 12px 0 14px; border: 0; background: transparent; color: var(--slate); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
 .rb-nav-link:hover { color: var(--chalk); }
 .rb-nav-link[aria-current="page"] { color: var(--chalk); }
@@ -419,7 +416,7 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
 @media (max-width: 720px) {
   .rb-root { padding: 16px; border-radius: 0; }
   .rb-btn { padding: 10px 12px; font-size: 14px; }
-  .rb-back-top { top: 12px; }
+  .rb-root:has(.rb-back-top) { padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
   .rb-card { border-radius: 8px; }
   .rb-desktop-only { display: none !important; }
   .rb-mobile-only { display: inline !important; }
@@ -508,6 +505,15 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
 }
 .rb-offer-filters { padding:16px; margin-bottom:14px; }
 .rb-page-heading > div:first-child { min-width:0; overflow-wrap:anywhere; }
+.rb-profile-card { padding:18px 20px; margin-bottom:14px; }
+.rb-profile-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px; min-width:0; }
+.rb-profile-actions .rb-cpr-pitch-badge { align-self:center; }
+@media(max-width:720px) {
+  .rb-profile-card { padding:14px 12px; }
+  .rb-profile-actions { justify-content:flex-start; gap:8px; width:100%; }
+  .rb-profile-actions .rb-btn { order:1; flex:1 1 auto; font-size:13px; min-height:42px; padding:8px 10px; }
+  .rb-profile-actions .rb-commit-badge { white-space:normal !important; max-width:100%; }
+}
 .rb-page-heading h1, .rb-profile-card .rb-h { margin:0; text-transform:uppercase; font:500 30px/1.2 var(--display); letter-spacing:.005em; }
 .rb-page-subtitle { margin-top:5px; font-size:13px; color:#c3cad3; }
 .rb-page-count { padding:5px 10px; border-radius:6px; color:white; font-size:13px; font-weight:600; background:#10121699; border:1px solid #ffffff30; }
@@ -546,7 +552,11 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
   .rb-nav-top { gap: 12px; padding-bottom: 20px; flex-wrap:nowrap; }
   .rb-nav-team { padding-inline:5px 9px; gap:6px; }
   .rb-nav-team strong { font-size: 15px; }
-  .rb-nav-actions { gap: 18px; }
+  /* Leave the native iOS scroll indicator its own space below the active tab. */
+  .rb-nav-actions {
+    gap:18px; padding-bottom:7px; margin-bottom:-6px; border-bottom:0;
+    background:linear-gradient(var(--hairline),var(--hairline)) left bottom 6px / 100% 1px no-repeat;
+  }
   .rb-nav-link { padding: 12px 0 14px; }
   .rb-page-heading { gap:10px; padding:14px 16px; }
   .rb-page-heading h1, .rb-profile-card .rb-h { font-size:24px; }
@@ -619,7 +629,7 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
   .rb-board-stars { font-size: 12px; white-space: nowrap; }
   .rb-board-trailing > .rb-icon { width: 16px; height: 16px; flex-basis: 16px; }
 
-  .rb-list-identity { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .rb-list-identity { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .rb-list-identity > .rb-stat { flex: 0 0 auto; white-space: nowrap; }
   .rb-list-identity > [title], .rb-list-identity > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rb-recruit-name { white-space: nowrap; }
@@ -628,7 +638,7 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
   [data-prospect-card] .rb-commit-badge-logo > span:last-child { display: none; }
   .rb-values-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .rb-value-chip { min-width: 0; padding: 7px 6px; }
-  .rb-value-chip-label { font-family: var(--ui); font-size: 11px; letter-spacing: 0; }
+  .rb-value-chip-label { font-size:clamp(10px, 3vw, 11px); letter-spacing:0; white-space:normal; overflow-wrap:anywhere; }
   .rb-value-chip-score { font-size: 14px; }
 
   .rb-my-offer-summary-grid { grid-template-columns: minmax(0, 1fr) 16px; align-items: center; gap: 8px; }
@@ -658,14 +668,16 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
   .rb-rescind-center > .rb-card { padding: 12px 10px !important; }
   .rb-rescind-center .rb-rescind-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
   .rb-rescind-filters > label:first-child:nth-last-child(3) { grid-column: 1 / -1; }
-  .rb-rescind-center .rb-rescind-thresholds { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) !important; gap: 8px !important; }
+  .rb-rescind-center .rb-rescind-thresholds { gap:8px !important; }
+  .rb-rescind-center .rb-rescind-filters > label:only-child { grid-column:1 / -1; }
   .rb-rescind-center label { min-width: 0; }
   .rb-rescind-center .rb-input { min-width: 0; width: 100%; padding: 10px 8px; font-size: 16px; }
+  .rb-rescind-center select.rb-input { padding-right:23px; background-position:right 6px center; }
   .rb-rescind-center .rb-input::placeholder { font-size: 11px; }
   .rb-rescind-center label > .rb-stat { display: block; margin-bottom: 5px; font-family: var(--ui); font-size: 12px !important; }
-  .rb-rescind-center .rb-card:has(> label > .rb-position-check) { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px !important; gap: 4px !important; }
+  .rb-rescind-center .rb-rescind-positions { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px !important; gap: 4px !important; }
   .rb-rescind-center label:has(> .rb-position-check) { min-height: 36px; padding: 5px 3px; font-size: 11px; justify-content: center; gap: 3px !important; }
-  .rb-rescind-center .rb-position-check { margin: 0; }
+  .rb-rescind-center .rb-position-check { margin:0; flex:none; }
   .rb-rescind-center #rb-add-conditional, .rb-rescind-center #rb-preview-mass-rescind { width: 100%; min-height: 42px; }
   .rb-rescind-center [data-delete-conditional] { flex-shrink: 0; padding: 8px; }
 }
@@ -727,15 +739,46 @@ html { scrollbar-gutter: stable; }
 }
 .rb-card:is(.rb-team-card,[data-prospect-card]):hover, .rb-card:has(> details > summary.rb-offer-summary:hover) { border-color:#575f6b; }
 .rb-card:has(> details[open] > summary.rb-offer-summary) { border-color:#596372; }
-.rb-commit-summary-layout::after {
+.rb-history-tools { display:flex; align-items:end; gap:14px; padding:16px; margin-bottom:20px; }
+.rb-history-tools label { flex:0 1 220px; font-size:12px; color:var(--slate); }
+.rb-history-tools select { display:block; margin-top:5px; }
+.rb-history-tools [data-history-filters] { display:flex; flex:1; min-width:0; gap:14px; border:0; align-items:center; }
+.rb-history-tools .rb-own-type-filter { flex:none; margin:0; }
+#rb-history-search { min-width:0; }
+.rb-history-school { margin-bottom:24px; }
+.rb-history-school h2 { display:flex; align-items:center; gap:10px; margin:0 0 10px; font-size:19px; }
+.rb-history-school h2 .rb-stat { margin-left:auto; white-space:nowrap; text-transform:none; }
+.rb-history-school .rb-stat, #rb-history-empty { color:var(--slate); }
+.rb-history-commit { margin-bottom:10px; border-left:3px solid var(--school); }
+.rb-history-commit summary { display:flex; align-items:center; gap:10px; padding:14px 16px; cursor:pointer; list-style:none; }
+.rb-history-commit summary::-webkit-details-marker { display:none; }
+.rb-history-commit .rb-tag { margin:0; white-space:nowrap; }
+.rb-history-commit summary::after { flex:none; }
+.rb-history-player { flex:1; display:flex; align-items:center; gap:8px; overflow-wrap:anywhere; min-width:0; }
+.rb-history-body { margin:0 16px; border-top:1px solid var(--hairline); padding:14px 0; }
+.rb-history-body .rb-btn { display:inline-flex; gap:8px; text-decoration:none; font-size:13px; }
+@media(max-width:960px) {
+  .rb-history-tools { flex-direction:column; align-items:stretch; }
+  .rb-history-tools label { flex-basis:auto; }
+}
+@media(max-width:650px) {
+  .rb-history-tools { padding:12px; }
+  .rb-history-tools [data-history-filters] { flex-direction:column; align-items:stretch; gap:10px; }
+  .rb-history-tools .rb-own-type-filter { width:100%; }
+  .rb-history-tools .rb-own-type-filter button { flex:auto; padding-inline:5px; }
+  .rb-history-player { flex-direction:column; align-items:flex-start; gap:2px; font-size:14px; }
+  .rb-history-player .rb-stat { font-size:12px; }
+  .rb-history-commit summary { gap:7px; padding:12px 10px; }
+  .rb-history-commit .rb-tag { font-size:10px; padding:4px; }
+}
+.rb-history-commit summary::after, .rb-commit-summary-layout::after {
   content:""; display:block; grid-column:2; grid-row:1; justify-self:end;
   width:7px; height:7px; border:solid var(--accent-hover); border-width:2px 2px 0 0; transform:rotate(45deg); margin-right:4px;
 }
-details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
+.rb-history-commit[open] summary::after, details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-offer-summary .rb-stat, .rb-list-identity .rb-stat, .rb-team-card .rb-team-unlinked { font-weight:400; }
 @media(max-width:600px){
   .rb-rank { min-width:34px; min-height:27px; padding:4px; font-size:12px; }
-  .rb-list-identity { align-items:center; }
   .rb-list-identity .rb-stat { font-size:12px !important; }
 }
 .rb-settings-save { position:sticky; bottom:12px; z-index:12; display:flex; justify-content:center; margin-top:12px; }
@@ -755,6 +798,21 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-transfer-origin-label { color:var(--slate); font-size:inherit; margin-right:2px; }
 
 .rb-rescind-center { margin-top:16px; }
+.rb-rule-summary { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:4px 10px; }
+.rb-rule-summary span { font:400 12px/1.4 var(--ui); color:var(--slate); }
+.rb-rule-search { display:grid; gap:8px; grid-template-columns:minmax(0,1fr) auto auto; margin-bottom:10px; }
+.rb-rule-search .rb-input { min-width:0; }
+.rb-rule-search .rb-btn { font-size:13px; }
+.rb-rule-players { max-height:220px; overflow:auto; overscroll-behavior:contain; display:grid; font-size:13px; }
+.rb-rule-players label { min-height:38px; padding:6px 0; overflow-wrap:anywhere; }
+.rb-rule-players label + label { border-top:1px solid var(--hairline); }
+.rb-rule-players input { flex:none; width:16px; height:16px; margin:2px; }
+@media(max-width:620px) {
+  .rb-rule-search { grid-template-columns:1fr 1fr; }
+  .rb-rule-search .rb-input { grid-column:1 / -1; }
+  .rb-rule-search .rb-btn { min-height:42px; padding:7px 4px; font-size:12px; }
+  .rb-rule-summary { grid-template-columns:1fr; gap:2px; }
+}
 .rb-limits { background:var(--panel-alt); padding:14px; margin-bottom:14px; font-size:14px; }
 .rb-limits summary { cursor:pointer; }
 .rb-limits summary span { margin-left:8px; font-size:12px; color:var(--slate); }
@@ -790,10 +848,11 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-limits #rb-limit-status { color:var(--chalk); margin:10px 0 0; }
 @media(max-width:840px){
   .rb-limits-body { grid-template-columns:minmax(0,1fr); gap:18px; }
-  .rb-limits summary span { display:block; margin:4px 0 0 16px; }
+  .rb-limits summary span { display:block; margin:4px 0 0; }
 }
 @media(max-width:520px){
   .rb-limits table { font-size:12px; }
+  .rb-limits .rb-limit-heading { flex-wrap:wrap; }
   .rb-limits td .rb-limit-value { gap:3px; font-size:11px; }
   .rb-limits td .rb-limit-value .rb-input { width:2.45em; }
   .rb-limit-actions .rb-btn { flex:1 1 auto; padding:10px 8px; }
@@ -804,6 +863,7 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-transfer-filter-row > .rb-board-status-filters { margin-top:0; }
 @media (max-width:720px) { .rb-board-status-filters { align-items:flex-start; margin-left:0; } }
 
+@media(max-width:370px){ .rb-rescind-center .rb-rescind-positions.rb-card { grid-template-columns:repeat(3, minmax(0,1fr)); } }
 .rb-rescind-positions > label { flex:1 1 60px; justify-content:center; }
 .rb-board-filters { padding:16px; margin-bottom:14px; }
 .rb-board-status-filters { width:340px; max-width:100%; align-items:stretch; }
@@ -922,7 +982,7 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-cpr-type-filter .rb-segmented button { padding:8px; font-size:12px; }
 .rb-transfer-filter-row:has(.rb-cpr-type-filter) .rb-board-status-filters { width:100%; }
 .rb-transfer-filter-row:has(.rb-cpr-type-filter) .rb-board-status-filters button { font-size:12px; padding:8px; }
-@media(max-width:1050px) { .rb-transfer-filter-row:has(.rb-cpr-type-filter) { grid-template-columns:1fr 1fr; } .rb-cpr-type-filter { max-width:none; } .rb-transfer-filter-row:has(.rb-cpr-type-filter) .rb-board-status-filters { grid-column:1 / -1; flex-direction:row; } .rb-transfer-filter-row:has(.rb-cpr-type-filter) .rb-board-status-filters > * { flex:1; min-width:0; } }
+@media(max-width:1050px) { .rb-transfer-filter-row:has(.rb-cpr-type-filter) { grid-template-columns:1fr 1fr; } .rb-cpr-type-filter { max-width:none; } .rb-transfer-filter-row:has(.rb-cpr-type-filter) .rb-board-status-filters { grid-column:1 / -1; flex-flow:row wrap; } .rb-transfer-filter-row:has(.rb-cpr-type-filter) .rb-board-status-filters > * { flex:1 1 255px; min-width:0; } }
 @media(max-width:600px) { .rb-transfer-filter-row:has(.rb-cpr-type-filter) { grid-template-columns:minmax(0,1fr); gap:16px; } .rb-transfer-filter-row:has(.rb-cpr-type-filter) .rb-board-status-filters { flex-direction:column; } }
 
 #rb-scholarship-source { width:100%; max-width:640px; display:block; margin:10px 0; font-size:13px; }
@@ -1021,7 +1081,7 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-bucks-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--hairline); font-size:12px; }
 .rb-bucks-row > strong { overflow-wrap:anywhere; }
 .rb-bucks-row label { display:flex; align-items:center; gap:8px; color:var(--slate); }
-.rb-bucks-row select { width:52px; padding:6px; font-size:13px; }
+.rb-bucks-row select { width:52px; padding:6px 22px 6px 8px; background-position:right 6px center; font-size:13px; }
 .rb-bucks-row > span { color:var(--slate); }
 .rb-bucks-row .rb-btn { padding:6px 10px; font-size:12px; }
 @media(max-width:720px){
@@ -1080,7 +1140,21 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-submit-open [data-submit-inert] { pointer-events:none; user-select:none; -webkit-user-select:none; }
 .rb-submit-open .rb-back-top { visibility:hidden; }
 #rb-submit-overlay { user-select:none; -webkit-user-select:none; }
-#rb-submit-dialog { user-select:text; -webkit-user-select:text; }
+#rb-submit-dialog {
+  user-select:text; -webkit-user-select:text; padding:24px; width:520px; max-width:calc(100vw - 24px);
+  overscroll-behavior:contain;
+}
+#rb-submit-dialog .rb-pitch-builder { background:var(--ink); }
+#rb-submit-dialog .rb-pitch-builder .rb-input { background-color:var(--panel); }
+#rb-submit-dialog .rb-pitch-builder .rb-input:focus { outline-offset:1px; }
+.rb-builder-fields label:has([data-hs-wording]) { overflow:clip; overflow-clip-margin:5px; }
+#rb-submit-error:empty { display:none; }
+@media(max-width:600px) {
+  #rb-submit-dialog { padding:16px; }
+  #rb-submit-dialog .rb-pitch-builder { padding:12px; }
+  #rb-submit-dialog > div:last-child > .rb-btn { flex:auto; min-height:44px; }
+  #rb-scholarship-source { font-size:16px; }
+}
 #rb-submit-dialog textarea { overscroll-behavior:contain; }
 
 /* A compact visit schedule with consistent week and school alignment. */
@@ -1228,21 +1302,121 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-pitch-check li + li { margin-top:5px; }
 .rb-pitch-check li::marker { color:var(--check); }
 
-/* Expandable tools share the recap disclosure marker. */
-:is(.rb-disclosure,#rb-hs-pitch-editor,#rb-scholarship-template-editor,.rb-limits,.rb-visit-tracker > details) > summary {
-  cursor:pointer; list-style:none; font:500 17px/1.35 var(--display); text-transform:uppercase; letter-spacing:.015em;
+/* Saved pitches and the offer builder */
+.rb-pitch-editor { font-size:14px; }
+.rb-pitch-editor p, .rb-builder-fields p { margin:0; overflow-wrap:anywhere; }
+.rb-pitch-editor p + p, .rb-pitch-import p, .rb-pitch-options p, .rb-pitch-body p {
+  color:var(--slate); font-size:12px; margin-top:4px;
 }
-:is(.rb-disclosure,#rb-hs-pitch-editor,#rb-scholarship-template-editor,.rb-limits) > summary::-webkit-details-marker { display:none; }
-:is(.rb-disclosure,#rb-hs-pitch-editor,#rb-scholarship-template-editor,.rb-limits,.rb-visit-tracker > details) > summary::before {
-  content:""; display:inline-block; width:8px; height:8px; border:solid var(--accent-hover); border-width:2px 2px 0 0;
-  transform:rotate(45deg); margin:0 12px 3px 0;
+.rb-pitch-editor [role="alert"] { color:#ff9090; margin-top:10px; }
+.rb-pitch-editor [role="status"] { margin-top:10px; color:var(--gold); }
+#rb-pitch-progress { display:flex; align-items:center; gap:10px; white-space:nowrap; }
+.rb-pitch-meter { display:flex; gap:3px; transform:skewX(-14deg); }
+.rb-pitch-meter i { width:9px; height:10px; background:var(--hairline); }
+.rb-pitch-meter .filled { background:var(--gold); }
+.rb-pitch-tools, .rb-pitch-actions { display:flex; align-items:center; gap:10px; margin-top:14px; }
+.rb-pitch-tools { justify-content:space-between; gap:12px 28px; }
+.rb-pitch-editor > .rb-pitch-tools { padding:14px 0; border-top:1px solid var(--hairline); }
+.rb-pitch-import { flex:none; text-align:right; }
+.rb-pitch-editor .rb-btn, .rb-pitch-builder .rb-btn { font-size:13px; padding:9px 13px; min-height:40px; }
+.rb-pitch-import .rb-btn { display:inline-flex; align-items:center; gap:7px; }
+.rb-file-input:focus-visible + label { outline:2px solid var(--accent); outline-offset:3px; }
+.rb-file-input:disabled + label { opacity:.5; cursor:default; }
+.rb-pitch-values { background:var(--ink); border:1px solid var(--hairline); border-radius:var(--control-radius); }
+.rb-pitch-value + .rb-pitch-value { border-top:1px solid var(--hairline); }
+.rb-pitch-value > summary {
+  padding:11px 14px; display:grid; grid-template-columns:14px 120px minmax(0,1fr) 10px;
+  gap:12px; align-items:center; list-style:none; cursor:pointer; min-height:46px;
 }
-:is(.rb-disclosure,#rb-hs-pitch-editor,#rb-scholarship-template-editor,.rb-limits,.rb-visit-tracker > details)[open] > summary::before { transform:rotate(135deg); }
-.rb-visit-tracker, #rb-hs-pitch-editor, .rb-disclosure { padding:15px 16px; margin-bottom:12px; }
+.rb-pitch-value > summary::-webkit-details-marker { display:none; }
+.rb-pitch-value > summary::before { content:""; width:10px; height:10px; border-radius:50%; border:1px solid #646b76; }
+.rb-pitch-value > summary:has([data-filled=true])::before {
+  width:5px; height:10px; border:solid var(--gold); border-width:0 2px 2px 0; transform:translate(2px,-1px) rotate(45deg); border-radius:0;
+}
+.rb-pitch-value > summary::after {
+  content:""; width:7px; height:7px; border:solid var(--slate); border-width:2px 2px 0 0; transform:rotate(45deg);
+}
+.rb-pitch-value > summary:hover, .rb-pitch-value[open] > summary { background:var(--panel-alt); }
+.rb-pitch-value[open] > summary::after { border-color:var(--accent-hover); transform:rotate(135deg); }
+.rb-pitch-value strong { font-weight:600; }
+.rb-pitch-preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--slate); font-size:13px; }
+.rb-pitch-preview[data-filled=false] { color:#9199a4; }
+.rb-pitch-value[open] .rb-pitch-preview { visibility:hidden; }
+.rb-pitch-body { padding:14px; }
+.rb-pitch-editor .rb-textarea { display:block; resize:vertical; line-height:1.55; }
+.rb-pitch-body > .rb-textarea { background:var(--panel); }
+.rb-pitch-body .rb-pitch-tools { margin-top:10px; }
+.rb-pitch-options { margin-top:14px; padding:12px; background:var(--panel); border:1px solid var(--hairline); border-radius:var(--control-radius); }
+.rb-pitch-option { display:grid; align-items:center; grid-template-columns:1fr auto; gap:4px; margin-top:8px; }
+.rb-pitch-option label, .rb-builder-fields label { color:var(--slate); font-size:13px; font-weight:500; }
+.rb-pitch-option .rb-btn { color:var(--slate); background:transparent; border:0; font-size:12px; min-height:36px; }
+.rb-pitch-option .rb-btn:enabled:hover { color:#ff9090; }
+.rb-pitch-option .rb-textarea { grid-column:1 / -1; resize:none; overflow:hidden; field-sizing:content; }
+.rb-template-values { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:12px; }
+.rb-template-values > div { background:var(--panel-alt); border-radius:var(--control-radius); padding:14px; }
+.rb-template-values strong { display:block; font-size:16px; color:var(--gold); }
+.rb-template-values label { display:block; margin-top:10px; font-size:13px; color:var(--slate); }
+.rb-template-values textarea { margin-top:5px; }
+.rb-builder-lookup { display:flex; align-items:end; gap:8px; }
+.rb-builder-lookup label { flex:1; }
+.rb-builder-lookup .rb-btn { flex:none; height:43px; }
+.rb-builder-lookup:has(#rb-hs-build-position) { flex-direction:column; align-items:stretch; }
+.rb-builder-visits { display:grid; gap:10px; padding-top:12px; border-top:1px solid var(--hairline); }
+.rb-builder-visits p { color:var(--slate); font-size:12px; }
+.rb-visit-actions, .rb-campus-fields { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.rb-visit-actions .rb-btn[aria-pressed=true] { color:var(--gold); border-color:var(--gold-dim); background:#efc55c14; box-shadow:var(--selected); }
+.rb-visit-actions .rb-btn[aria-pressed=true]::before { content:"✓ "; }
+@media(max-width:760px) {
+  .rb-builder-lookup .rb-btn { height:46px; }
+  .rb-campus-fields { grid-template-columns:1fr; }
+}
+@media(max-width:400px) {
+  .rb-builder-lookup { flex-direction:column; align-items:stretch; }
+}
+.rb-builder-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin-top:12px; font-size:14px; }
+.rb-builder-fields .rb-input { display:block; margin-top:5px; min-width:0; }
+.rb-builder-fields > *, .rb-builder-fields label { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:800px) {
+  .rb-pitch-tools { align-items:stretch; flex-direction:column; }
+  .rb-pitch-import { text-align:left; }
+  .rb-pitch-actions { flex-wrap:wrap; gap:8px; }
+  .rb-pitch-actions .rb-btn { flex:1 1 auto; }
+}
+@media(max-width:600px) {
+  .rb-pitch-value > summary { grid-template-columns:13px 1fr 12px; gap:2px 8px; padding:10px; }
+  .rb-pitch-preview { grid-column:2; font-size:12px; }
+  .rb-pitch-value[open] .rb-pitch-preview, .rb-pitch-preview[data-filled=false] { display:none; }
+  .rb-pitch-value > summary::after { grid-area:1 / 3 / 3 / 4; }
+  .rb-pitch-body, .rb-pitch-options { padding:10px; }
+  .rb-pitch-editor .rb-btn, .rb-pitch-builder .rb-btn { min-height:44px; padding:8px 9px; }
+  .rb-pitch-editor .rb-pitch-option .rb-btn { min-height:36px; }
+}
+
+@media(max-width:400px) {
+  .rb-pitch-builder .rb-visit-actions .rb-btn { padding-inline:4px; font-size:12px; }
+}
+
+/* Shared disclosure controls */
+.rb-visit-tracker, .rb-disclosure { padding:15px 16px; margin-bottom:12px; }
+:is(.rb-disclosure,.rb-limits,.rb-visit-tracker > details) > summary {
+  font:500 17px/1.35 var(--display); text-transform:uppercase; letter-spacing:.015em;
+}
+:is(.rb-subpanel,.rb-bucks-settings) > summary { font:600 14px/1.4 var(--ui); color:var(--chalk); }
+:is(.rb-subpanel,.rb-bucks-settings)[open] > summary { margin-bottom:10px; }
+:is(.rb-disclosure,.rb-limits,.rb-visit-tracker > details,.rb-subpanel,.rb-bucks-settings) > summary {
+  cursor:pointer; list-style:none; position:relative; padding-left:21px;
+}
+:is(.rb-disclosure,.rb-limits,.rb-visit-tracker > details,.rb-subpanel,.rb-bucks-settings) > summary::-webkit-details-marker { display:none; }
+:is(.rb-disclosure,.rb-limits,.rb-visit-tracker > details,.rb-subpanel,.rb-bucks-settings) > summary::before {
+  content:""; position:absolute; left:0; top:.34em; width:8px; height:8px; border:solid var(--accent-hover);
+  border-width:2px 2px 0 0; transform:rotate(45deg);
+}
+:is(.rb-disclosure,.rb-limits,.rb-visit-tracker > details,.rb-subpanel,.rb-bucks-settings)[open] > summary::before {
+  transform:translateY(-2px) rotate(135deg);
+}
 .rb-visit-tracker > details > summary, #rb-hs-pitch-editor > summary {
-  display:grid; grid-template-columns:10px auto 1fr; gap:4px 10px; align-items:center;
+  display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:center;
 }
-.rb-visit-tracker > details > summary::before, #rb-hs-pitch-editor > summary::before { margin:0; }
 #rb-hs-pitch-editor .rb-stat, .rb-visit-tracker summary .rb-stat, .rb-limits summary span { text-transform:none; font:400 12px/1.4 var(--ui); }
 #rb-hs-pitch-editor .rb-stat, .rb-visit-tracker summary .rb-stat { justify-self:end; color:var(--slate); }
 .rb-visit-row {
@@ -1252,7 +1426,7 @@ details[open] .rb-commit-summary-layout::after { transform:rotate(135deg); }
 .rb-visit-row .rb-list-identity .rb-stat { color:var(--slate); font-size:12px; }
 .rb-visit-label { color:var(--gold); font-size:11px; text-align:right; text-wrap:balance; overflow-wrap:anywhere; }
 @media(max-width:530px){
-  #rb-hs-pitch-editor .rb-stat, .rb-visit-tracker summary .rb-stat { grid-column:2 / -1; justify-self:start; }
+  #rb-hs-pitch-editor .rb-stat, .rb-visit-tracker summary .rb-stat { grid-column:1 / -1; justify-self:start; }
 }
 .rb-limits summary strong { font-weight:500; }
 

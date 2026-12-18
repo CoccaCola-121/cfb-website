@@ -215,6 +215,13 @@ test('recap checkpoints are private, scoped and advance only on a new login or e
  const cleared=await request(second,seen);
  assert.deepEqual(cleared.baseline.commits,{r1:'michigan state'});
  assert.equal((await request(second,seen)).status,409);
+ const mobile=await request(first);
+ const reviewed={...seen,version:mobile.version,reviewedAt:mobile.baseline.at};
+ assert.equal((await request(first,{...reviewed,reviewedAt:mobile.baseline.at-1})).status,409);
+ const acknowledged=await request(first,reviewed);
+ assert.equal(acknowledged.status,200);
+ assert.deepEqual(await request(second),acknowledged);
+ assert.equal((await request(first,reviewed)).status,409);
  assert.deepEqual(await readTransactionalState(db),live);
  await update(s=>{s.recruitingStage='transfer';});
  assert.equal((await request(second)).status,409);

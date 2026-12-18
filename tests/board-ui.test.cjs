@@ -145,6 +145,32 @@ test('recap highlights only home five-stars, keeps three cards and routes recent
   assert.doesNotMatch(app.renderMyOffers(),/rb-recap-rules/);
 });
 
+test('Mark seen refreshes a conflicting recap without clearing unseen changes or carrying errors across tabs',async()=>{
+ const {app,context,elements}=harness();
+ app.setReady();app.UI.view='feed';app.UI.leagueVerified=true;
+ context.window.location.protocol='https:';
+ const cycleKey=app.watchlistCycleKey();
+ const recap=app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',cycleKey]),version:3,baseline:{at:100,commits:{}}};
+ const button={dataset:{recap:'seen'}},doc=context.document,other=doc.querySelectorAll;
+ doc.querySelectorAll=s=>s==='[data-recap]'?[button]:other(s);
+ const requests=[];
+ context.fetch=async(url,opts)=>{
+  if(url.startsWith('/api/league/state'))return {ok:true,status:200,json:async()=>({state:{...app.DB,updatedAt:555}})};
+  if(url!=='/api/coach-recap')return {ok:true,status:200,json:async()=>({ok:true,ids:[],cycleKey})};
+  const body=JSON.parse(opts.body);requests.push(body);
+  if(body.action==='open')return {ok:true,status:200,json:async()=>({ok:true,cycleKey,version:4,baseline:{at:200,commits:{}}})};
+  return {ok:false,status:requests.length===1?409:503,json:async()=>({error:'Recap conflict'})};
+ };
+ app.render();await button.onclick();
+ assert.deepEqual(requests.map(x=>x.action),['seen','open']);
+ assert.equal(requests[0].reviewedAt,100);assert.equal(recap.version,4);assert.equal(recap.error,'');
+ await button.onclick();assert.equal(requests[2].reviewedAt,200);
+ assert.match(elements['rb-app'].innerHTML,/Recap conflict/);
+ app.navigateTo('myoffers');await new Promise(resolve=>setImmediate(resolve));
+ assert.doesNotMatch(elements['rb-app'].innerHTML,/Recap conflict/);
+ assert.equal(requests.at(-1).action,'open');
+});
+
 test('View all and activity page changes keep the pager in place without scrolling to the list',async()=>{
   const {app,context,elements}=harness();
   app.setReady();
@@ -1561,6 +1587,29 @@ test('HS option boxes grow and shrink to their contents',()=>{
  field.scrollHeight=320;app.fitHSPitchOptions();assert.equal(field.style.height,'322px');
  field.scrollHeight=42;app.fitHSPitchOptions();assert.equal(field.style.height,'44px');
  field.offsetWidth=0;field.scrollHeight=0;app.fitHSPitchOptions();assert.equal(field.style.height,'44px');
+});
+
+test('HS library previews and progress track edits without changing saved pitches',()=>{
+ const {app,context,elements}=harness();app.DB.recruitingStage='hs';
+ const hs=context.NZCFLHSPitchLibrary;
+ const library=hs.clean({paragraphs:{winning:'Win <every> game.'}});
+ const draft=hs.clean(library);
+ Object.assign(app.currentHSPitches(),{loaded:true,library,draft});
+ const html=app.renderHSPitchEditor();
+ assert.match(html,/1 \/ 9 values/);
+ assert.match(html,/data-filled="true">Win &lt;every&gt; game\./);
+ const preview={dataset:{}},progress=elements['rb-pitch-progress']=element();
+ const field={dataset:{hsPitchBody:'campus'},closest:()=>({querySelector:()=>preview})};
+ context.document.querySelectorAll=selector=>selector==='[data-hs-pitch-body]'?[field]:[];
+ app.bindHSPitches();
+ field.value='Tour our\ncampus.';field.oninput();
+ assert.equal(preview.textContent,'Tour our campus.');
+ assert.match(progress.innerHTML,/2 \/ 9 values/);
+ assert.equal(draft.paragraphs.campus,field.value);
+ assert.equal(library.paragraphs.campus,'');
+ field.value='   ';field.oninput();
+ assert.equal(preview.textContent,'Add a paragraph');
+ assert.match(progress.innerHTML,/1 \/ 9 values/);
 });
 
 test('HS dropdown option editor retains paragraph line breaks and previews full selected text',()=>{

@@ -44,8 +44,12 @@ export async function onRequestPost({request,env}){
     }else{
       if(body.boardVersion!==state.updatedAt || !Number.isSafeInteger(body.version))
         return fail('The board changed. Refresh before marking updates as seen.',409);
-      const result=await db.prepare('UPDATE private_coach_recaps SET baseline=?, opened=?, version=version+1 WHERE owner=? AND version=? AND login=?')
-        .bind(current,current,key,body.version,session.exp).run();
+      // An older, still signed-in device can explicitly acknowledge the same
+      // checkpoint it reviewed. Never move the latest login backward.
+      const reviewedAt=Number.isSafeInteger(body.reviewedAt)?body.reviewedAt:null;
+      const result=await db.prepare(`UPDATE private_coach_recaps SET baseline=?, opened=?, version=version+1
+        WHERE owner=? AND version=? AND (login=? OR json_extract(baseline,'$.at')=?)`)
+        .bind(current,current,key,body.version,session.exp,reviewedAt).run();
       if(!result.meta.changes) return fail('Your recap changed. Refresh to review it.',409);
     }
     const row=await db.prepare('SELECT baseline,version FROM private_coach_recaps WHERE owner=?').bind(key).first();
