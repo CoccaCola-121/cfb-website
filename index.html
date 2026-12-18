@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=rankings" onerror="this.onerror=null;this.href='/styles.css?v=rankings-retry'">
+<link rel="stylesheet" href="/styles.css?v=rankings-live" onerror="this.onerror=null;this.href='/styles.css?v=rankings-live-retry'">
 </head>
 <body>
 
@@ -89,7 +89,7 @@ let UI = { view: 'feed', threadId: null, showSubmitModal: false, submitting: fal
            submitTargetId: null, editOfferTarget: null, editError: null, prospectReturnView: 'feed',
            pendingVisitEdit: null, loginStep: 'account', pendingDiscordUser: null,
            teamLinkQuery: '', unavailableTeamKeys: [], teamLinks: {}, teamSearch: '',
-           teamFilterCoached: false, pageScrollPositions: {}, pageSearches: {}, restorePageScroll: false, hideCommittedBoards: false, boardCommitFilter: 'all',
+           teamFilterCoached: false, teamSort: 'name', pageScrollPositions: {}, pageSearches: {}, restorePageScroll: false, hideCommittedBoards: false, boardCommitFilter: 'all',
            teamChangeDiscordId: '', teamChangeTeam: '', teamPending: { unlinks: {}, switches: {}, roles: {} },
            threadSlug: '', teamCommitsTeam: '', teamCommitsSlug: '', teamOffersTeam: '', teamOffersSlug: '', teamCommitsReturn: null,
            brandingStatus: null, brandingError: null, conditionalError: null, conditionalStatus: null,
@@ -1067,7 +1067,7 @@ async function syncLeagueState(renderAfter, options){
 
 function startLeagueSync(){
   if (leagueSyncTimer || !apiAvailable()) return;
-  leagueSyncTimer = setInterval(function(){ if(!document.hidden)syncLeagueState(true); }, 20000);
+  leagueSyncTimer = setInterval(function(){ if(!document.hidden){ syncLeagueState(true); refreshRankings(); } }, 20000);
 }
 
 function queueRemoteSave(){
@@ -5097,15 +5097,75 @@ function renderPromiseChips(offers){
   return chips.join('');
 }
 
-function renderRankingsLink(){
-  return '<div class="rb-page-actions"><a class="rb-btn rb-rankings-link" href="https://docs.google.com/spreadsheets/d/1PtllMf9W9eSQNKfzAP1N8ybNlDy4oT9oYjHIeRKdCTM/edit?gid=823322821#gid=823322821" target="_blank" rel="noopener noreferrer" aria-label="247 Rankings (opens in a new tab)">'+
+const rankings247 = { teams:null, loading:false, nextCheck:0, stale:false };
+
+function sortTeamCards(){
+  const byRank = UI.teamSort === 'rank';
+  document.querySelectorAll('[data-team-sort]').forEach(button=>{
+    button.disabled = button.dataset.teamSort === 'rank' && !rankings247.teams;
+    button.setAttribute('aria-pressed', String(button.dataset.teamSort === UI.teamSort));
+  });
+  const cards = Array.from(document.querySelectorAll('[data-team-card]'));
+  const rank = name => rankings247.teams?.[teamKey(name)]?.rank ?? Infinity;
+  cards.sort((a,b)=>{
+    const left = a.dataset.openTeamCommits, right = b.dataset.openTeamCommits;
+    return (byRank && rank(left) - rank(right)) || left.localeCompare(right);
+  });
+  cards.forEach((card,i)=>{
+    const list = card.parentElement;
+    if (list.children[i] !== card) list.insertBefore(card, list.children[i]);
+  });
+}
+
+function displayRankings(){
+  const status = document.getElementById('rb-ranking-status');
+  if (!status) return;
+  const {teams, stale} = rankings247;
+  const own = document.getElementById('rb-commit-rank');
+  const row = own && teams?.[own.dataset.team];
+  if (own) own.textContent = row ? '#' + row.rank : '';
+  status.textContent = !teams ? (stale ? '247 rankings unavailable' : 'Loading 247 rankings…')
+    : own && !row ? 'No 247 rank listed' : stale ? 'Showing cached 247 rankings' : '';
+  document.querySelectorAll('[data-team-card]').forEach(card=>{
+    const entry = teams?.[teamKey(card.dataset.openTeamCommits)];
+    const badge = card.querySelector('.rb-rank');
+    badge.textContent = entry ? '#' + entry.rank : '—';
+    badge.classList.toggle('rb-top-rank', !!entry && entry.rank <= 3);
+    card.querySelector('.rb-ranking-details').textContent = entry
+      ? entry.score.toFixed(3) + ' pts · ' + entry.recruits + (entry.recruits === 1 ? ' recruit' : ' recruits')
+      : teams ? 'No 247 rank listed' : '';
+  });
+  if (!own) sortTeamCards();
+}
+
+async function refreshRankings(){
+  if (!document.getElementById('rb-ranking-status') || !apiAvailable() ||
+      rankings247.loading || Date.now() < rankings247.nextCheck) return;
+  rankings247.loading = true;
+  try {
+    const {response,data} = await offerRequest('/api/rankings', {}, 12000, '247 rankings unavailable');
+    if (!response.ok || !data?.ok || !data.teams || !Object.keys(data.teams).length) throw Error();
+    rankings247.teams = data.teams;
+    rankings247.stale = !!data.stale;
+  } catch {
+    rankings247.stale = true;
+  } finally {
+    rankings247.loading = false;
+    rankings247.nextCheck = Date.now() + (rankings247.stale ? 60000 : 300000);
+    displayRankings();
+  }
+}
+
+function renderRankingsLink(team){
+  const rank = team ? '<strong id="rb-commit-rank" data-team="'+escapeHtml(teamKey(team))+'"></strong>' : '';
+  return '<div class="rb-page-actions rb-ranking-actions"><span role="status" id="rb-ranking-status"></span><a class="rb-btn rb-rankings-link" href="https://docs.google.com/spreadsheets/d/1PtllMf9W9eSQNKfzAP1N8ybNlDy4oT9oYjHIeRKdCTM/edit?gid=823322821#gid=823322821" target="_blank" rel="noopener noreferrer" title="247 Rankings (opens in a new tab)">'+rank+
     '247 Rankings<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a></div>';
 }
 
 function renderCommitsForTeam(team, title){
   const commits = getCommitRowsForTeam(team);
   const filterKey = positionFilterKey('commits', team);
-  let html = renderListPageHeading(title, commits.length + ' commit' + (commits.length === 1 ? '' : 's') + ' for ' + team + '.', renderRankingsLink(), team);
+  let html = renderListPageHeading(title, commits.length + ' commit' + (commits.length === 1 ? '' : 's') + ' for ' + team + '.', renderRankingsLink(team), team);
   html += '<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
   html += renderPositionCounts(commits, function(p){ return p && p.position; }, filterKey);
   html += renderOwnTypeFilter('commits');
@@ -5285,17 +5345,14 @@ function renderTeamsPage(){
   const canCommission = canManageAccess();
   const pending = UI.teamPending || { unlinks: {}, switches: {}, roles: {} };
   const pendingCount = Object.keys(pending.unlinks || {}).length + Object.keys(pending.switches || {}).length + Object.keys(pending.roles || {}).length;
-  const visible = teams.filter(function(brand){
-    const link = teamLinkForBrand(brand);
-    const haystack = [brand.region, brand.abbrev, brand.nickname, brand.displayName, link && link.displayName, link && link.username, canAdmin && link && link.discordId].join(' ').toLowerCase();
-    if (UI.teamFilterCoached && !link) return false;
-    return !q || haystack.indexOf(q) !== -1;
-  });
+  const visible = teams.filter(brand=>!UI.teamFilterCoached || teamLinkForBrand(brand));
   const linkedCount=teams.filter(brand=>teamLinkForBrand(brand)).length;
   let html = renderListPageHeading('Teams', teams.length + ' teams · ' + linkedCount + ' linked Discord account' + (linkedCount === 1 ? '' : 's'), renderRankingsLink());
   html += '<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
   html += '<input class="rb-input" id="rb-team-search" placeholder="Search teams or linked Discord accounts" value="' + escapeHtml(UI.teamSearch || '') + '" />';
-  html += '<div class="rb-filter-row rb-team-filter-row"><label class="rb-toggle"><span>Coached teams only</span><input type="checkbox" role="switch" id="rb-team-filter-coached" ' + (UI.teamFilterCoached ? 'checked' : '') + ' /><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label></div>';
+  html += '<div class="rb-filter-row rb-team-filter-row">'+
+    '<div class="rb-segmented" role="group" aria-label="Sort teams"><button type="button" data-team-sort="name">A–Z</button><button type="button" data-team-sort="rank">247 rank</button></div>'+
+    '<label class="rb-toggle"><span>Coached teams only</span><input type="checkbox" role="switch" id="rb-team-filter-coached" ' + (UI.teamFilterCoached ? 'checked' : '') + ' /><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label></div>';
   if (pendingCount) html += '<div class="rb-stat" style="font-size:12px;color:var(--gold);margin-top:8px;">' + pendingCount + ' unsaved team change' + (pendingCount === 1 ? '' : 's') + '</div>';
   if (UI.adminActionStatus) html += '<div style="font-size:12px;color:var(--gold);margin-top:8px;">' + escapeHtml(UI.adminActionStatus) + '</div>';
   if (UI.adminActionError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.adminActionError) + '</div>';
@@ -5307,10 +5364,10 @@ function renderTeamsPage(){
     const pendingSwitch = link && pending.switches && pending.switches[link.discordId];
     const pendingRole = link && pending.roles && pending.roles[link.discordId];
     const rowSearch = [brand.region, brand.abbrev, brand.nickname, brand.displayName, link && link.displayName, link && link.username, canAdmin && link && link.discordId].join(' ').toLowerCase();
-    html += '<div class="rb-card rb-team-card" data-team-card="1" data-open-team-commits="' + escapeHtml(brand.region) + '" data-search="' + escapeHtml(rowSearch) + '" style="--team-border:' + teamBorderColor(brand) + ';">';
+    html += '<div class="rb-card rb-team-card" data-team-card="1" data-open-team-commits="' + escapeHtml(brand.region) + '" data-search="' + escapeHtml(rowSearch) + '" style="--team-border:' + teamBorderColor(brand) + ';' + (q && !rowSearch.includes(q) ? 'display:none;' : '') + '">';
     html += '<div class="rb-team-card-row">';
-    html += '<div style="min-width:0;display:flex;align-items:center;gap:12px;">' + renderTeamLogo(brand) +
-      '<div style="min-width:0;"><div style="font-weight:700;color:var(--chalk);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(brand.region) + '</div></div></div>';
+    html += '<div class="rb-team-identity"><span class="rb-rank" title="247 rank">—</span>' + renderTeamLogo(brand) +
+      '<div><strong>' + escapeHtml(brand.region) + '</strong><div class="rb-ranking-details"></div></div></div>';
     html += '<div class="rb-team-card-actions">';
     if (link){
       const level = String((pendingRole && pendingRole.accessLevel) || link.accessLevel || 'coach').toLowerCase();
@@ -7676,6 +7733,14 @@ function bindEvents(){
   const dismissSummary = document.getElementById('rb-dismiss-summary');
   if (dismissSummary) dismissSummary.onclick = function(e){ e.preventDefault(); dismissSummaryBanner(); };
 
+  displayRankings();
+  refreshRankings();
+  document.querySelectorAll('[data-team-sort]').forEach(button=>{
+    button.onclick = function(){
+      UI.teamSort = button.dataset.teamSort;
+      sortTeamCards();
+    };
+  });
   const teamSearch = document.getElementById('rb-team-search');
   if (teamSearch) teamSearch.oninput = function(){
     const q = teamSearch.value.toLowerCase().trim();

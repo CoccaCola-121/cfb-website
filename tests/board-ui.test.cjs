@@ -15,7 +15,7 @@ const source = script.slice(0, boot) + `
     loadWatchlist, toggleWatchlist, requestWatchlistBulk, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, setWatchlistAuto, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
-    setSession(value){ SESSION = value; } };
+    refreshRankings, setSession(value){ SESSION = value; } };
 })();`;
 
 function element(attributes = {}) {
@@ -393,6 +393,24 @@ test('team borders remain visible for every built-in school, including navy and 
   assert.equal(app.teamBorderColor({ primary: '#ffffff' }), '#ffffff');
   assert.equal(app.teamBorderColor({ primary: '#fff' }), '#ffffff');
   assert.equal(app.teamBorderColor({ primary: 'invalid' }), '#85888b');
+});
+
+test('247 shows the current school rank on My Commits and leaves past cycles alone', async () => {
+  const {app, context, elements} = harness();
+  assert.match(app.renderTeamsPage(), /data-team-sort="rank"/);
+  assert.match(app.renderMyCommits(), /id="rb-commit-rank" data-team="michigan state"/);
+  const badge = elements['rb-commit-rank'] = {dataset:{team:'michigan state'}};
+  const status = elements['rb-ranking-status'] = element();
+  context.window.location.protocol = 'https:';
+  context.fetch = async url => {
+    assert.equal(url, '/api/rankings');
+    return {ok:true, json:async () => ({ok:true, stale:true, teams:{'michigan state':{rank:10}, ucla:{rank:1}}})};
+  };
+  await app.refreshRankings();
+  assert.equal(badge.textContent, '#10');
+  assert.match(status.textContent, /cached/);
+  app.UI.myCommitsTab = 'history';
+  assert.doesNotMatch(app.renderMyCommits(), /rb-commit-rank/);
 });
 
 test('coached and uncoached teams share row sizing and retain commissioner controls', () => {

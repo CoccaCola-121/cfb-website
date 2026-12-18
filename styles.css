@@ -232,11 +232,15 @@ select.rb-input {
 }
 .rb-team-card-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(245px, 1fr) auto;
   gap: 14px;
   align-items: center;
   min-height: 40px;
 }
+.rb-team-identity { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; }
+.rb-team-identity .rb-top-rank { color:var(--gold); border-color:#eec15070; background:#332e24; }
+.rb-ranking-details, #rb-ranking-status { color:var(--slate); font-size:12px; font-variant-numeric:tabular-nums; }
+.rb-ranking-details { min-height:18px; }
 .rb-team-card-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; flex-wrap: wrap; min-height: 40px; }
 .rb-team-card-actions .rb-btn { min-height: 36px; padding: 7px 12px; line-height: 1.4; }
 .rb-team-card-actions .rb-input { height: 36px; }
@@ -501,6 +505,9 @@ select.rb-input {
 .rb-page-actions .rb-btn:not(.rb-btn-gold):hover { background:var(--panel-alt); }
 .rb-rankings-link { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:42px; text-decoration:none; }
 .rb-rankings-link svg { color:var(--gold); }
+.rb-ranking-actions { align-items:center; }
+#rb-commit-rank { font:600 19px/1 var(--display); color:var(--gold); padding-right:9px; border-right:1px solid var(--hairline); }
+#rb-commit-rank:empty, #rb-ranking-status:empty { display:none; }
 @media(max-width:480px) {
   .rb-page-actions { width:100%; }
   .rb-page-actions .rb-btn { flex:auto; padding:10px 7px; font-size:12px; }
@@ -1039,7 +1046,7 @@ html { scrollbar-gutter: stable; }
 .rb-transfer-commit-controls :is(.rb-commit-player-picker,.rb-commit-team-picker) > .rb-input { font-size:14px; padding:8px 11px; min-height:36px; width:100%; box-sizing:border-box; }
 @media(max-width:720px) { .rb-transfer-commit-controls :is(.rb-commit-player-picker,.rb-commit-team-picker) > .rb-input { font-size:16px; } }
 
-.rb-team-filter-row { margin-top:18px; }
+.rb-team-filter-row { margin-top:18px; justify-content:space-between; }
 
 .rb-auto-settings { padding:20px 24px; margin-top:14px; }
 .rb-auto-settings > .rb-h { font-size:18px; margin-bottom:12px; }
