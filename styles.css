@@ -1180,7 +1180,7 @@ html { scrollbar-gutter: stable; }
 .rb-recap button { -webkit-appearance:none; appearance:none; color:var(--slate); cursor:pointer; background:transparent; border:0; padding:6px 0; font-size:12px; font-weight:600; }
 .rb-recap button:disabled { opacity:.45; cursor:default; }
 .rb-recap button:hover:not(:disabled) { color:var(--chalk); }
-.rb-recap-head, .rb-recap-controls, .rb-recap-pages, .rb-recap-label { display:flex; gap:14px; align-items:center; }
+.rb-recap-head, .rb-recap-controls, .rb-recap-pages { display:flex; gap:14px; align-items:center; }
 .rb-recap-head { margin:0 0 12px; flex-wrap:wrap; row-gap:4px; }
 .rb-recap .rb-recap-title { display:flex; gap:10px; align-items:center; color:var(--chalk); font:500 21px/1.25 var(--display); text-transform:uppercase; letter-spacing:.015em; }
 .rb-recap-caret { height:8px; width:8px; margin:0 3px 4px; border-right:2px solid var(--accent-hover); border-bottom:2px solid var(--accent-hover); transform:rotate(45deg); }
@@ -1200,13 +1200,14 @@ html { scrollbar-gutter: stable; }
   repeating-linear-gradient(90deg,#ffffff09 0 50px,transparent 50px 100px); }
 .rb-recap-score { font:600 58px/1 var(--display); letter-spacing:-.03em; color:#fff; }
 .rb-recap-hero div { min-width:0; text-shadow:0 1px 3px #111; }
-.rb-recap-hero div span { font-size:12px; font-weight:500; color:#eee; }
+.rb-recap-large-count { font-size:38px; }
+.rb-recap-sub { display:flex; align-items:center; flex-wrap:wrap; gap:2px 8px; margin-top:4px; font-size:12px; font-weight:500; color:#eee; }
+.rb-recap-sub .rb-recap-stars { color:var(--gold); letter-spacing:1px; }
+.rb-recap-rankings { display:inline-flex; align-items:center; gap:3px; font-size:12px; font-weight:600; text-decoration:none; color:#ffda7f; white-space:nowrap; padding:5px 0; margin:-5px 0; }
+.rb-recap-rankings:hover { text-decoration:underline; }
+.rb-recap-rankings svg { width:14px; height:14px; }
+.rb-recap-list-bar .rb-recap-rankings { margin-left:auto; min-height:36px; }
 .rb-recap h3 { font:500 17px/1.3 var(--display); margin:0; letter-spacing:.015em; text-transform:uppercase; }
-.rb-recap-label { gap:9px; min-height:50px; padding:10px 16px; border-bottom:1px solid var(--hairline); }
-.rb-recap-label svg { color:#fd666b; }
-.rb-recap-label > .rb-recap-stars { color:#efc55c; font-size:12px; letter-spacing:1px; }
-.rb-recap-label > :last-child { margin-left:auto; }
-.rb-recap-label > span:last-child { font:500 14px var(--ui); color:var(--slate); }
 .rb-recap .rb-recap-row { display:flex; gap:11px; align-items:center; padding:12px 16px; text-decoration:none; color:var(--chalk); min-width:0; min-height:63px; }
 .rb-recap :is(.rb-recap-row,.rb-recap-bundle) + :is(.rb-recap-row,.rb-recap-bundle) { border-top:1px solid rgba(255,255,255,.065); }
 .rb-recap-row:hover { background:var(--panel-alt); }
@@ -1219,10 +1220,10 @@ html { scrollbar-gutter: stable; }
 .rb-recap-card > button { border-top:1px solid var(--hairline); margin-top:auto; padding:10px 16px; text-align:left; color:#e0e1e3; }
 .rb-recap-empty, .rb-recap-error { font-size:13px; padding:20px 16px; margin:0; color:var(--slate); }
 :is(.rb-recap-card,.rb-recap-expanded) > .rb-recap-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; text-align:center; }
-.rb-recap-wins > .rb-recap-empty { font-weight:500; }
-.rb-recap-ball { display:flex; align-items:center; gap:14px; color:var(--gold); }
-.rb-recap-ball::before, .rb-recap-ball::after { content:""; width:44px; height:1px; background:linear-gradient(90deg,transparent,#efc55c66); }
-.rb-recap-ball::after { transform:rotate(180deg); }
+.rb-recap-card > .rb-recap-empty { font-weight:500; }
+.rb-recap-symbol { display:flex; align-items:center; gap:14px; color:var(--gold); }
+.rb-recap-symbol::before, .rb-recap-symbol::after { content:""; width:44px; height:1px; background:linear-gradient(90deg,transparent,#efc55c66); }
+.rb-recap-symbol::after { transform:rotate(180deg); }
 .rb-recap .rb-recap-class-link { display:flex; align-items:center; justify-content:space-between; width:100%; border-top:1px solid var(--hairline); padding:10px 16px; }
 .rb-recap-class-link span { color:var(--gold); }
 .rb-recap-list { margin-top:12px; }
@@ -1283,7 +1284,8 @@ html { scrollbar-gutter: stable; }
 .rb-recap-list-bar [data-recap=close] { margin-left:auto; min-height:38px; }
 .rb-recap-short { display:none; }
 @media(max-width:720px){
-  .rb-recap-list-bar { padding:8px; gap:4px; }
+  .rb-recap-list-bar { padding:8px; gap:4px; flex-wrap:wrap; }
+  .rb-recap-list-bar .rb-recap-rankings { order:1; width:100%; margin:0; padding-inline:6px; }
   .rb-recap-list-bar .rb-recap-tabs { flex:1; min-width:0; }
   .rb-recap-list-bar .rb-recap-tabs button { padding-inline:1px; }
   .rb-recap-list-bar [data-recap=close] { min-width:38px; font-size:24px; line-height:1; }
@@ -1292,7 +1294,7 @@ html { scrollbar-gutter: stable; }
 }
 .rb-recap.rb-recap-watch { margin-bottom:16px; }
 @media(min-width:1021px) and (max-width:1130px){
-  .rb-recap-label { gap:6px; padding:10px 12px; }
+  .rb-recap-hero { gap:12px; padding:14px; }
   .rb-recap h3 { font-size:15px; }
 }
 @media(max-width:1020px){
@@ -1301,7 +1303,7 @@ html { scrollbar-gutter: stable; }
   .rb-recap-tabs { display:flex; gap:2px; background:var(--ink); border:1px solid var(--hairline); border-radius:8px; padding:3px; margin-bottom:10px; }
   .rb-recap-tabs button { flex:1; border-radius:5px; padding:8px 0; min-height:40px; }
   .rb-recap-tabs [data-recap="focus-watch"] { flex-grow:1.45; }
-  .rb-recap-card > button, .rb-recap-pages button, .rb-recap-label button { min-height:44px; }
+  .rb-recap-card > button, .rb-recap-pages button { min-height:44px; }
 }
 @media(max-width:600px){
   .rb-recap-head { gap:0 8px; margin-bottom:10px; }
@@ -1315,6 +1317,7 @@ html { scrollbar-gutter: stable; }
   .rb-recap-list time { flex-basis:56px; }
   .rb-recap-hero { min-height:86px; }
   .rb-recap-score { font-size:48px; }
+  .rb-recap-large-count { font-size:32px; }
   .rb-recap { margin-bottom:24px; }
 }
 .rb-pitch-check { --check:#8ed2a2; margin-top:10px; border:1px solid var(--hairline); border-left:3px solid var(--check); border-radius:5px; padding:11px 13px; font-size:12px; background:var(--ink); }

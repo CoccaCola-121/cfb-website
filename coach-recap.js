@@ -134,13 +134,15 @@
 
   const titles={wins:'Your commitments',watch:'Watchlist activity',stars:'Five-star commitments'};
   const short={wins:'Wins',watch:'Watchlist',stars:'5-star'};
-  const empty={watch:'No new activity for your flagged recruits.',stars:'No new five-star commitments.'};
+  const empty={watch:'No new watchlist activity',stars:'No new five-star commitments'};
   const formatter=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   const date=at=>formatter.format(at);
   const time=at=>at?'<time datetime="'+new Date(at).toISOString()+'">'+date(at)+'</time>':'';
-  const flag='<svg aria-hidden="true" width="14" height="17" viewBox="0 0 16 18" fill="none"><path d="M2 17V2m0 1c5-4 7 3 12-1v8c-5 4-7-3-12 1" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+  const flag='<svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M8 31V5m0 2c8-7 12 5 21-1v14c-9 6-13-8-21 0" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+  const star='<svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="m18 3 4.5 9.6L33 14l-7.7 7.4L27.2 32 18 27l-9.2 5 1.9-10.6L3 14l10.5-1.4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
   const football='<svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-38 18 18)"><path d="M2 18Q7 8 18 8T34 18Q29 28 18 28T2 18Z"/><path d="M9 11v14m18-14v14M13 18h10m-8-2v4m3-4v4m3-4v4"/></g></svg>';
-  function render({state,team,watchlist,watchReady,watchError,recap,watchOnly,offersOnly,resultsOnly,escape,brand}){
+  const emptyIcons={wins:football,watch:flag,stars:star};
+  function render({state,team,watchlist,watchReady,watchError,recap,watchOnly,offersOnly,resultsOnly,escape,brand,rankingsLink=''}){
     const {baseline,full,collapsed,busy,error}=recap;
     const cutoff=full?null:baseline;
     const period=full || !baseline?'Class to date':baseline.seen?'Since '+date(baseline.at):
@@ -246,23 +248,34 @@
         ${watch?link('last','Last',last):''}
       </div>`;
     }
+    function emptyCard(group){
+      let message=empty[group],link='';
+      const arrow=' <span aria-hidden="true">→</span>';
+      if(group==='wins'){
+        const own=auto.key(team);
+        const commits=cutoff?Object.values(state.prospects || {}).filter(p=>auto.key(p.commitTeam)===own).length:0;
+        message=commits?'No new commitments':'No commitments yet';
+        if(commits)link=button('commits',(commits===1?'1 commit':commits+' commits')+' this cycle'+arrow,'class="rb-recap-class-link"');
+      }else if(group==='watch'){
+        if(!watchlist.length)message='Flag recruits to follow their offers and decisions.';
+        link=`<button type="button" class="rb-recap-class-link" data-nav="watchlist">My Watchlist${arrow}</button>`;
+      }else{
+        const board=state.threads?.find(t=>t.stars===5);
+        if(board)link=`<button type="button" class="rb-recap-class-link" data-open-thread="${escape(board.id)}">Five-star board${arrow}</button>`;
+      }
+      return `<div class="rb-recap-empty"><span class="rb-recap-symbol">${emptyIcons[group]}</span>${message}</div>${link}`;
+    }
     function list(group,all){
       const fullWatch=group==='watch' && all;
       const matches=fullWatch?filterWatch(events,state,brand,kinds,query):null;
       const data=fullWatch && (resultsOnly || filtering)?groupWatch(matches):rows[group];
-      const size=all?15:group==='wins'?2:3;
+      const size=all?15:3;
       const last=Math.max(0,Math.ceil(data.length/size)-1);
       const page=all?Math.min(last,recap.page || 0):0;
       const start=page*size;
       if(group==='watch' && !watchReady)return '<p class="rb-recap-empty">'+(watchError?'Watchlist unavailable. '+button('reload','Retry'):'Waiting for your watchlist.')+'</p>';
       if(fullWatch && !data.length && filtering)return '<p class="rb-recap-empty" role="status">No matching activity. Try another player, school or activity type.</p>';
-      if(group==='wins' && !data.length){
-        const own=auto.key(team);
-        const commits=cutoff?Object.values(state.prospects || {}).filter(p=>auto.key(p.commitTeam)===own).length:0;
-        const summary=commits===1?'1 commit this cycle':commits+' commits this cycle';
-        const link=commits?button('commits',summary+' <span aria-hidden="true">→</span>','class="rb-recap-class-link"'):'';
-        return `<div class="rb-recap-empty"><span class="rb-recap-ball">${football}</span>${commits?'No new commitments':'No commitments yet'}</div>${link}`;
-      }
+      if(!data.length && !fullWatch)return emptyCard(group);
       if(!data.length)return `<p class="rb-recap-empty">${group==='watch' && !watchlist.length?'Flag recruits to follow their offers and decisions.':empty[group]}</p>`;
       const controls=all && last?pagination(page,last,fullWatch):'';
       const note=fullWatch && (filtering || data.length<matches.length)?
@@ -280,6 +293,7 @@
         <section class="rb-recap-list rb-recap-expanded" aria-label="${titles[expanded]}">
           <div class="rb-recap-list-bar">
             <div class="rb-recap-tabs" role="group" aria-label="Recap lists">${tabs}</div>
+            ${expanded==='wins'?rankingsLink:''}
             ${button('close','<span class="rb-recap-long">Close list</span><span class="rb-recap-short" aria-hidden="true">×</span>','aria-label="Close list"')}
           </div>
           ${expanded==='watch'?activityList():list(expanded,true)}
@@ -287,11 +301,13 @@
     }
     function card(k){
       const n=rows[k].length;
-      const label=k==='watch'?flag:k==='stars'?'<span class="rb-recap-stars" aria-hidden="true">★★★★★</span>':'';
-      const header=k==='wins'?`<div class="rb-recap-hero" style="--school:${primary(brand(team))}"><span class="rb-recap-score">${n}</span>
-        <div><h3>${titles[k]}</h3><span>${escape(team)}</span></div></div>`:
-        `<div class="rb-recap-label">${label}<h3>${titles[k]}</h3><span>${n}</span></div>`;
-      const showMore=k==='watch'?n>0:n>(k==='wins'?2:3);
+      const color=k==='wins'?primary(brand(team)):k==='watch'?'#803440':'#805d27';
+      const sub=k==='wins'?`<span>${escape(team)}</span>${rankingsLink}`:k==='watch'?
+        (watchReady?watchlist.length+' flagged recruit'+(watchlist.length===1?'':'s'):'My Watchlist'):
+        '<span aria-hidden="true" class="rb-recap-stars">★★★★★</span> Around the league';
+      const header=`<div class="rb-recap-hero" style="--school:${color}"><span class="rb-recap-score${n>=100?' rb-recap-large-count':''}">${n}</span>
+        <div><h3>${titles[k]}</h3><div class="rb-recap-sub">${sub}</div></div></div>`;
+      const showMore=k==='watch'?n>0:n>=3;
       const action=k==='watch'?'View all '+n+' · Filter &amp; search':'View all '+n;
       const more=showMore?button('expand-'+k,action,'aria-expanded="false"'):'';
       return `<section class="rb-recap-card rb-recap-${k}" data-focused="${focus===k}">${header}${list(k,false)}${more}</section>`;

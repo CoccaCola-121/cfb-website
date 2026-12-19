@@ -122,10 +122,14 @@ test('recap links to recruits on the board and is hidden after an account change
 test('empty recap distinguishes a new class from a quiet period and only links to existing commits',()=>{
   const {app,elements}=harness();
   app.setReady();app.UI.view='feed';app.syncWatchlistScope();
-  const baseline={at:200,commits:{}};
+  app.UI.watchlistLoaded=true;
+  const baseline={at:200,commits:{r1:'boise state'}};
   app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,baseline};
   app.render();
   assert.match(elements['rb-app'].innerHTML,/No commitments yet/);
+  assert.equal(elements['rb-app'].innerHTML.match(/class="rb-recap-hero"/g).length,3);
+  assert.equal(elements['rb-app'].innerHTML.match(/class="rb-recap-symbol"/g).length,3);
+  assert.match(elements['rb-app'].innerHTML,/class="rb-recap-rankings" href="https:\/\/docs.google.com\/spreadsheets\/[^"]+#gid=823322821" target="_blank"/);
   assert.doesNotMatch(elements['rb-app'].innerHTML,/data-recap="commits"/);
   app.DB.prospects.r2.commitTeam='Michigan State';
   baseline.commits.r2='michigan state';
