@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=boot-progress" onerror="this.onerror=null;this.href='/styles.css?v=boot-progress-retry'">
+<link rel="stylesheet" href="/styles.css?v=recap-empty" onerror="this.onerror=null;this.href='/styles.css?v=recap-empty-retry'">
 </head>
 <body>
 
@@ -59,7 +59,7 @@
 <script src="/visit-rules.js" onerror="this.onerror=null;this.src='/visit-rules.js?retry=1'"></script>
 <script src="/hs-pitch-library.js" onerror="this.onerror=null;this.src='/hs-pitch-library.js?retry=1'"></script>
 <script src="/archive-season.js" onerror="this.onerror=null;this.src='/archive-season.js?retry=1'"></script>
-<script src="/coach-recap.js?v=activity-pages" onerror="this.onerror=null;this.src='/coach-recap.js?v=activity-pages&retry=1'"></script>
+<script src="/coach-recap.js?v=recap-empty" onerror="this.onerror=null;this.src='/coach-recap.js?v=recap-empty&retry=1'"></script>
 <script src="/pitch-checker.js" onerror="this.onerror=null;this.src='/pitch-checker.js?retry=1'"></script>
 <script>
 (function(){
@@ -788,15 +788,28 @@ function setBootProgress(percent, message){
   if (message) document.getElementById('rb-boot-message').textContent = message;
 }
 
+// Estimate only the waits with no measurable byte count. Each estimate stays
+// below the next milestone, which is set by the actual response.
+async function waitForBoot(pending, start, end, message){
+  const began = Date.now();
+  setBootProgress(start, message);
+  const timer = setInterval(()=>{
+    const elapsed = Date.now() - began;
+    setBootProgress(start + Math.floor((end - start) * elapsed / (elapsed + 1800)));
+  }, 150);
+  try { return await pending; }
+  finally { clearInterval(timer); }
+}
+
 async function readBootLeague(response){
   const total = Number(response.headers?.get('x-league-bytes'));
   if (!total || !response.body?.pipeThrough || typeof TransformStream === 'undefined') return response.json();
-  setBootProgress(20, 'Downloading league data…');
+  setBootProgress(30, 'Downloading league data…');
   let loaded = 0;
   const stream = response.body.pipeThrough(new TransformStream({
     transform(chunk, controller){
       loaded += chunk.byteLength;
-      setBootProgress(20 + Math.floor(45 * Math.min(1, loaded / total)));
+      setBootProgress(30 + Math.floor(45 * Math.min(1, loaded / total)));
       controller.enqueue(chunk);
     }
   }));
@@ -824,18 +837,25 @@ function loadAll(){
 }
 async function bootApp(){
  try{
-  setBootProgress(10, 'Reading saved data…');
+  setBootProgress(5, 'Reading saved data…');
+  // Fetch the session and team directory alongside the league. Apply them
+  // after the board is ready so team branding and watchlist scope stay current.
+  const account = readServerAuth();
   try {
     const res = await getStored(DB_KEY, true);
     if (res && res.value) DB = Object.assign(DB, JSON.parse(res.value));
   } catch (e) { /* first run */ }
-  setBootProgress(15, 'Connecting to the league…');
-  await syncLeagueState(false, {force:true, readJson:readBootLeague});
-  setBootProgress(70, 'Preparing the recruiting board…');
+  await waitForBoot(syncLeagueState(false, {force:true, readJson:readBootLeague}), 8, 30, 'Connecting to the league…');
+  setBootProgress(76, 'Preparing the recruiting board…');
   await ensureDefaultSeasonData();
   dbReady = true;
-  setBootProgress(75, 'Checking your Discord session…');
-  await loadServerAuth();
+  const login = await waitForBoot(account, 78, 84, 'Checking your Discord session…');
+  if (login){
+    const teams = await waitForBoot(login.teams, 84, 99, 'Loading teams…');
+    applyServerAuth(login.user);
+    applyTeamAvailability(teams);
+    if (SESSION) void loadWatchlist();
+  }
   sessionReady = true;
   restoreSuspendedOffer();
  }catch(error){
@@ -851,51 +871,59 @@ function apiAvailable(){
   return /^https?:$/.test(window.location.protocol);
 }
 
-async function loadServerAuth(){
+async function readServerAuth(){
   if (!apiAvailable()) return;
   try {
-    const {response:res,data} = await offerRequest('/api/auth/me', { credentials: 'include' });
-    if (!res.ok) return;
-    if (data.authenticated && data.user){
-      UI.pendingDiscordUser = data.user;
-      if (data.user.team){
-        SESSION = {
-          discordId: data.user.discordId,
-          username: data.user.displayName || data.user.username,
-          team: data.user.team,
-          accessLevel: userAccessLevel(data.user),
-          isAdmin: !!data.user.isAdmin,
-          isModerator: !!data.user.isModerator,
-          isCommissioner: !!data.user.isCommissioner
-        };
-      } else {
-        SESSION = null;
-  UI.modLogEntries=[];UI.modLogLoaded=false;UI.modLogNext=null;
-        UI.loginStep = 'team';
-      }
-      setBootProgress(90, 'Loading teams…');
-      await loadTeamAvailability();
-      if (SESSION) void loadWatchlist();
+    const {response,data} = await offerRequest('/api/auth/me', { credentials: 'include' });
+    if (response.ok && data.authenticated && data.user){
+      return {user:data.user, teams:readTeamAvailability()};
     }
   } catch (e) { /* local preview or functions not configured */ }
 }
 
-async function loadTeamAvailability(){
+function applyServerAuth(user){
+  UI.pendingDiscordUser = user;
+  if (user.team){
+    SESSION = {
+      discordId: user.discordId,
+      username: user.displayName || user.username,
+      team: user.team,
+      accessLevel: userAccessLevel(user),
+      isAdmin: !!user.isAdmin,
+      isModerator: !!user.isModerator,
+      isCommissioner: !!user.isCommissioner
+    };
+  } else {
+    SESSION = null;
+    UI.modLogEntries=[];UI.modLogLoaded=false;UI.modLogNext=null;
+    UI.loginStep = 'team';
+  }
+}
+
+async function readTeamAvailability(){
   if (!apiAvailable()) return;
   try {
-    const {response:res,data} = await offerRequest('/api/teams', { credentials: 'include' });
-    if (!res.ok) return;
-    UI.unavailableTeamKeys = data.claimedTeams || [];
-    UI.teamLinks = data.links || {};
-    if (Array.isArray(data.teams)){
-      const branding = Object.assign({}, DB.teamBranding || {});
-      [...data.teams,...(data.historicalTeams || [])].forEach(function(brand){
-        if (!brand || !brand.region) return;
-        teamBrandKeys(brand).forEach(function(key){ branding[key] = brand; });
-      });
-      DB.teamBranding = branding;
-    }
+    const {response,data} = await offerRequest('/api/teams', { credentials: 'include' });
+    if (response.ok) return data;
   } catch (e) { /* non-blocking */ }
+}
+
+function applyTeamAvailability(data){
+  if (!data) return;
+  UI.unavailableTeamKeys = data.claimedTeams || [];
+  UI.teamLinks = data.links || {};
+  if (Array.isArray(data.teams)){
+    const branding = Object.assign({}, DB.teamBranding || {});
+    [...data.teams,...(data.historicalTeams || [])].forEach(function(brand){
+      if (!brand || !brand.region) return;
+      teamBrandKeys(brand).forEach(function(key){ branding[key] = brand; });
+    });
+    DB.teamBranding = branding;
+  }
+}
+
+async function loadTeamAvailability(){
+  applyTeamAvailability(await readTeamAvailability());
 }
 
 let settingsDraft = null;
@@ -5664,10 +5692,15 @@ function bindCoachRecap(root=document){
     if(!recap || recap.scope!==recapScope() || recap.busy)return;
     const [action,group]=button.dataset.recap.split('-');
     if(button.dataset.page!=null)return changeRecapPage(Number(button.dataset.page),action);
-    const focusKey=action==='close'?'expand-'+recap.expanded:button.dataset.recap;
+    const focusKey=action==='close'?'expand-'+recap.expanded:action==='expand'?'focus-'+group:button.dataset.recap;
     if(action==='reload')return loadWatchlist();
     if(action==='retry'){await syncLeagueState(false,{force:true});return loadCoachRecap('open');}
     if(action==='seen'){button.disabled=true;return loadCoachRecap('seen');}
+    if(action==='commits'){
+      UI.myCommitsTab='current';
+      navigateTo('mycommits');
+      return;
+    }
     if(action==='review'){
       recap.rulesOpen=true;
       navigateTo('myoffers');
@@ -5687,12 +5720,15 @@ function bindCoachRecap(root=document){
       recap[field]=!recap[field];
     }
     if(action==='period'){recap.full=!recap.full;recap.openGroups?.clear();}
-    if(action==='focus'){recap.focus=group;recap.expanded='';}
-    if(action==='expand'){recap.expanded=recap.expanded===group?'':group;recap.focus=group;}
+    if(action==='focus' || action==='expand'){
+      recap.focus=group;
+      if(action==='expand' || recap.expanded)recap.expanded=group;
+    }
     if(action==='close')recap.expanded='';
     recap.page=0;
     render();
-    document.querySelector('[data-recap="'+focusKey+'"]')?.focus({preventScroll:true});
+    const next=document.querySelector('[data-recap="'+focusKey+'"]') || (action==='close' && document.querySelector('[data-recap="toggle"]'));
+    if(next)next.focus({preventScroll:true});
   });
 }
 function watchlistCycleKey(){return NZCFLWatchlistScope.key(DB);}

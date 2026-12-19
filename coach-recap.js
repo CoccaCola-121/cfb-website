@@ -134,11 +134,12 @@
 
   const titles={wins:'Your commitments',watch:'Watchlist activity',stars:'Five-star commitments'};
   const short={wins:'Wins',watch:'Watchlist',stars:'5-star'};
-  const empty={wins:'No new commitments for your team.',watch:'No new activity for your flagged recruits.',stars:'No new five-star commitments.'};
+  const empty={watch:'No new activity for your flagged recruits.',stars:'No new five-star commitments.'};
   const formatter=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   const date=at=>formatter.format(at);
   const time=at=>at?'<time datetime="'+new Date(at).toISOString()+'">'+date(at)+'</time>':'';
   const flag='<svg aria-hidden="true" width="14" height="17" viewBox="0 0 16 18" fill="none"><path d="M2 17V2m0 1c5-4 7 3 12-1v8c-5 4-7-3-12 1" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+  const football='<svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-38 18 18)"><path d="M2 18Q7 8 18 8T34 18Q29 28 18 28T2 18Z"/><path d="M9 11v14m18-14v14M13 18h10m-8-2v4m3-4v4m3-4v4"/></g></svg>';
   function render({state,team,watchlist,watchReady,watchError,recap,watchOnly,offersOnly,resultsOnly,escape,brand}){
     const {baseline,full,collapsed,busy,error}=recap;
     const cutoff=full?null:baseline;
@@ -255,6 +256,13 @@
       const start=page*size;
       if(group==='watch' && !watchReady)return '<p class="rb-recap-empty">'+(watchError?'Watchlist unavailable. '+button('reload','Retry'):'Waiting for your watchlist.')+'</p>';
       if(fullWatch && !data.length && filtering)return '<p class="rb-recap-empty" role="status">No matching activity. Try another player, school or activity type.</p>';
+      if(group==='wins' && !data.length){
+        const own=auto.key(team);
+        const commits=cutoff?Object.values(state.prospects || {}).filter(p=>auto.key(p.commitTeam)===own).length:0;
+        const summary=commits===1?'1 commit this cycle':commits+' commits this cycle';
+        const link=commits?button('commits',summary+' <span aria-hidden="true">→</span>','class="rb-recap-class-link"'):'';
+        return `<div class="rb-recap-empty"><span class="rb-recap-ball">${football}</span>${commits?'No new commitments':'No commitments yet'}</div>${link}`;
+      }
       if(!data.length)return `<p class="rb-recap-empty">${group==='watch' && !watchlist.length?'Flag recruits to follow their offers and decisions.':empty[group]}</p>`;
       const controls=all && last?pagination(page,last,fullWatch):'';
       const note=fullWatch && (filtering || data.length<matches.length)?
@@ -262,7 +270,21 @@
       return note+data.slice(start,start+size).map(r=>r.items?watchBundle(r,all):row(r,group)).join('')+controls;
     }
     if(watchOnly)return `<section class="rb-recap rb-recap-watch">${summary}${status}<div class="rb-recap-list">${activityList()}</div></section>`;
-    const tabs=groups.map(k=>button('focus-'+k,short[k]+' · '+rows[k].length,'aria-pressed="'+(focus===k)+'"')).join('');
+    const expanded=groups.includes(recap.expanded)?recap.expanded:'';
+    const tabs=groups.map(k=>{
+      const label=expanded?`<span class="rb-recap-long">${titles[k]}</span><span class="rb-recap-short">${short[k]}</span>`:short[k];
+      return button('focus-'+k,label+' · '+rows[k].length,'aria-pressed="'+((expanded || focus)===k)+'"');
+    }).join('');
+    if(expanded){
+      return `<section class="rb-recap" aria-label="Recruiting recap">${summary}${status}
+        <section class="rb-recap-list rb-recap-expanded" aria-label="${titles[expanded]}">
+          <div class="rb-recap-list-bar">
+            <div class="rb-recap-tabs" role="group" aria-label="Recap lists">${tabs}</div>
+            ${button('close','<span class="rb-recap-long">Close list</span><span class="rb-recap-short" aria-hidden="true">×</span>','aria-label="Close list"')}
+          </div>
+          ${expanded==='watch'?activityList():list(expanded,true)}
+        </section></section>`;
+    }
     function card(k){
       const n=rows[k].length;
       const label=k==='watch'?flag:k==='stars'?'<span class="rb-recap-stars" aria-hidden="true">★★★★★</span>':'';
@@ -271,14 +293,12 @@
         `<div class="rb-recap-label">${label}<h3>${titles[k]}</h3><span>${n}</span></div>`;
       const showMore=k==='watch'?n>0:n>(k==='wins'?2:3);
       const action=k==='watch'?'View all '+n+' · Filter &amp; search':'View all '+n;
-      const more=showMore?button('expand-'+k,recap.expanded===k?'Close list':action,'aria-expanded="'+(recap.expanded===k)+'"'):'';
+      const more=showMore?button('expand-'+k,action,'aria-expanded="false"'):'';
       return `<section class="rb-recap-card rb-recap-${k}" data-focused="${focus===k}">${header}${list(k,false)}${more}</section>`;
     }
-    const expanded=groups.includes(recap.expanded)?recap.expanded:'';
     return `<section class="rb-recap" aria-label="Recruiting recap">
       ${summary}${status}<div class="rb-recap-tabs">${tabs}</div>
       <div class="rb-recap-grid">${groups.map(card).join('')}</div>
-      ${expanded?`<section class="rb-recap-list"><div class="rb-recap-label"><h3>${titles[expanded]}</h3>${button('close','Close list')}</div>${expanded==='watch'?activityList():list(expanded,true)}</section>`:''}
     </section>`;
   }
   root.NZCFLCoachRecap={collect,filterWatch,groupWatch,conditionalActivity,render};

@@ -15,7 +15,7 @@ const source = script.slice(0, boot) + `
     loadWatchlist, toggleWatchlist, requestWatchlistBulk, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, setWatchlistAuto, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
-    refreshRankings, readBootLeague, setBootProgress, setSession(value){ SESSION = value; } };
+    refreshRankings, readBootLeague, setBootProgress, waitForBoot, setSession(value){ SESSION = value; } };
 })();`;
 
 function element(attributes = {}) {
@@ -119,6 +119,21 @@ test('recap links to recruits on the board and is hidden after an account change
   assert.doesNotMatch(elements['rb-app'].innerHTML,/Recruiting recap/);
 });
 
+test('empty recap distinguishes a new class from a quiet period and only links to existing commits',()=>{
+  const {app,elements}=harness();
+  app.setReady();app.UI.view='feed';app.syncWatchlistScope();
+  const baseline={at:200,commits:{}};
+  app.UI.coachRecap={scope:JSON.stringify(['fixture','michigan state',app.watchlistCycleKey()]),version:1,baseline};
+  app.render();
+  assert.match(elements['rb-app'].innerHTML,/No commitments yet/);
+  assert.doesNotMatch(elements['rb-app'].innerHTML,/data-recap="commits"/);
+  app.DB.prospects.r2.commitTeam='Michigan State';
+  baseline.commits.r2='michigan state';
+  app.render();
+  assert.match(elements['rb-app'].innerHTML,/No new commitments/);
+  assert.match(elements['rb-app'].innerHTML,/data-recap="commits"[^>]*>1 commit this cycle/);
+});
+
 test('recap highlights only home five-stars, keeps three cards and routes recent rule details to My Offers',()=>{
   const {app,elements}=harness();
   app.setReady();
@@ -197,8 +212,11 @@ test('View all and activity page changes keep the pager in place without scrolli
   app.render();
   await buttons[0].onclick();
   assert.equal(app.UI.coachRecap.expanded,'watch');
+  assert.doesNotMatch(elements['rb-app'].innerHTML,/rb-recap-grid/);
+  assert.equal(elements['rb-app'].innerHTML.match(/data-recap="close"/g).length,1);
   await buttons[1].onclick();
   assert.equal(app.UI.coachRecap.expanded,'');
+  assert.match(elements['rb-app'].innerHTML,/rb-recap-grid/);
   assert.equal(context.window.scrollY,400);
   await buttons[0].onclick();
   elements['rb-activity-results']={querySelectorAll:()=>[]};
@@ -395,6 +413,28 @@ test('team borders remain visible for every built-in school, including navy and 
   assert.equal(app.teamBorderColor({ primary: 'invalid' }), '#85888b');
 });
 
+test('a slow team lookup advances through 90% and only completion can reach 100%',async()=>{
+  const {app,context,elements}=harness();
+  let elapsed=0,tick,stopped=false,finish;
+  context.Date={now:()=>elapsed};
+  context.setInterval=fn=>{tick=fn;return 123;};
+  context.clearInterval=id=>{stopped=id===123;};
+  const bar=elements['rb-boot-progress']=element({'aria-valuenow':'78'});
+  bar.firstElementChild=element();
+  elements['rb-boot-percent']=element();
+  elements['rb-boot-message']=element();
+  const pending=app.waitForBoot(new Promise(resolve=>{finish=resolve;}),84,99,'Loading teams…');
+  elapsed=1200;tick();
+  assert.equal(bar.getAttribute('aria-valuenow'),'90');
+  elapsed=4000;tick();
+  assert.ok(Number(bar.getAttribute('aria-valuenow'))>90);
+  elapsed=15000;tick();
+  assert.ok(Number(bar.getAttribute('aria-valuenow'))<99);
+  finish('done');
+  assert.equal(await pending,'done');
+  assert.ok(stopped);
+});
+
 test('boot progress follows decoded league bytes and never reverses on a late response', async () => {
   const {app, context, elements} = harness();
   Object.assign(context, {TransformStream, Response});
@@ -414,7 +454,7 @@ test('boot progress follows decoded league bytes and never reverses on a late re
   }});
   const data = await app.readBootLeague(new Response(stream, {headers:response.headers}));
   assert.equal(data.state.label, 'Hércules');
-  assert.deepEqual(progress, ['20%', '42%', '65%']);
+  assert.deepEqual(progress, ['30%', '52%', '75%']);
   app.setBootProgress(100, 'Ready');
   app.setBootProgress(75, 'Late');
   assert.equal(bar.getAttribute('aria-valuenow'), '100');

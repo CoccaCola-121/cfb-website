@@ -12,6 +12,16 @@ async function listAllKeys(env, prefix) {
   return keys;
 }
 
+async function readRows(env, names) {
+  const rows = new Map();
+  // Workers KV supports up to 100 keys per bulk read.
+  for (let i = 0; i < names.length; i += 100) {
+    const batch = await env.AUTH_KV.get(names.slice(i, i + 100), 'json');
+    for (const [key, row] of batch) rows.set(key, row);
+  }
+  return rows;
+}
+
 function linkRow(env, row) {
   return {
     team: row.team,
@@ -26,13 +36,22 @@ function linkRow(env, row) {
 }
 
 export async function onRequestGet({ request, env }) {
-  const user = await getCurrentUser(request, env);
-  const teamKeys = await listAllKeys(env, 'team:');
+  const [user, teamKeys, userKeys, teams] = await Promise.all([
+    getCurrentUser(request, env), listAllKeys(env, 'team:'),
+    listAllKeys(env, 'discord:user:'), getAllTeams(env),
+  ]);
+  const claims = await readRows(env, teamKeys.map(key => key.name));
+  const profiles = new Set(userKeys.map(key => key.name));
+  // A new claim can be visible before its profile appears in the key listing.
+  for (const row of claims.values()) {
+    if (row?.discordId) profiles.add('discord:user:' + row.discordId);
+  }
+  const users = await readRows(env, [...profiles]);
   const links = {};
   for (const key of teamKeys) {
-    const row = await env.AUTH_KV.get(key.name, 'json');
+    const row = claims.get(key.name);
     if (!row || !row.team || !row.discordId || isContractedTeam(row.team)) continue;
-    const linkedUser = await env.AUTH_KV.get(`discord:user:${row.discordId}`, 'json');
+    const linkedUser = users.get(`discord:user:${row.discordId}`);
     links[teamKey(row.team)] = linkRow(env, {
       team: row.team,
       discordId: row.discordId,
@@ -43,9 +62,8 @@ export async function onRequestGet({ request, env }) {
       role: linkedUser ? linkedUser.role : '',
     });
   }
-  const userKeys = await listAllKeys(env, 'discord:user:');
   for (const key of userKeys) {
-    const row = await env.AUTH_KV.get(key.name, 'json');
+    const row = users.get(key.name);
     if (!row || !row.team || !row.discordId || isContractedTeam(row.team)) continue;
     const keyName = teamKey(row.team);
     if (!links[keyName]) links[keyName] = linkRow(env, row);
@@ -53,7 +71,6 @@ export async function onRequestGet({ request, env }) {
   const claimed = Object.keys(links).filter((key) => {
     return !user || links[key].discordId !== user.discordId;
   });
-  const teams=await getAllTeams(env);
   return json({
     teams: teams.filter(t=>!isContractedTeam(t.region)),
     historicalTeams: teams.filter(t=>isContractedTeam(t.region)),

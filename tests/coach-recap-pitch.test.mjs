@@ -157,6 +157,20 @@ test('activity search matches player and school names and abbreviations within t
     .map(e=>e.kind),['upgrade','offer']);
 });
 
+test('each expanded recap list replaces all previews and renders each commitment once',()=>{
+  const state=board();
+  state.prospects.f={name:'Frank',rank:12,commitTeam:'Beta'};
+  for (const expanded of ['wins','watch','stars']){
+    const html=recap.render({state,team:'Alpha',watchlist:['a','b','c','d'],watchReady:true,
+      recap:{expanded},brand:()=>null,escape:String});
+    assert.doesNotMatch(html,/rb-recap-card/);
+    assert.equal(html.match(/data-recap="close"/g).length,1);
+    assert.equal(html.match(/data-open-prospect="a"/g).length,1);
+    assert.equal(html.match(/data-recap="focus-/g).length,3);
+    assert.ok(html.includes(`data-recap="focus-${expanded}" aria-pressed="true"`));
+  }
+});
+
 test('filtered watchlist results regroup only matching activity, with the same expansion keys during live search and full renders',()=>{
   const state=board(),brand=()=>null,escape=text=>String(text).replaceAll('"','&quot;');
   for(const id of ['a','b','c']){

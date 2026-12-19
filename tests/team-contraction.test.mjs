@@ -24,7 +24,7 @@ function fixture(){
   ['team:northern illinois',{team:'Northern Illinois',discordId:'staying'}],
   ['league:state',{updatedAt:1,recruitingStage:'hs',prospects:{r1:{id:'r1',name:'Committed Player',rank:104,commitTeam:'Toledo'}},offersByProspect:{r1:[{id:'o1',team:'Toledo',text:'Scholarship',promises:[{text:'Start as a junior.'}]}]},fullRoster:[]}],
  ]);
- const env={SESSION_SECRET:'test',AUTH_KV:{get:async key=>structuredClone(data.get(key) ?? null),put:async(key,value)=>data.set(key,JSON.parse(value)),delete:async key=>data.delete(key),list:async({prefix})=>({list_complete:true,keys:[...data.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name}))})}};
+ const env={SESSION_SECRET:'test',AUTH_KV:{get:async key=>structuredClone(Array.isArray(key) ? new Map(key.map(k=>[k,data.get(k) ?? null])) : data.get(key) ?? null),put:async(key,value)=>data.set(key,JSON.parse(value)),delete:async key=>data.delete(key),list:async({prefix})=>({list_complete:true,keys:[...data.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name}))})}};
  const call=async(handler,body,user='old',method=body===undefined?'GET':'POST')=>handler({env,waitUntil(){},request:new Request('https://test/action',{method,headers:{'content-type':'application/json',cookie:'nzcfl_session='+await signSession(env,{discordId:user})},...(body===undefined?{}:{body:JSON.stringify(body)})})});
  return {data,env,call};
 }
@@ -59,6 +59,25 @@ test('Teams API omits contracted claims and fallback accounts but retains import
  for(const team of contracted){assert.ok(!body.teams.some(t=>t.region===team));assert.ok(body.historicalTeams.some(t=>t.region===team));}
  assert.equal(body.historicalTeams.find(t=>t.region==='Toledo').logoUrl,'/historical-toledo.svg');
  assert.deepEqual(f.data,before);
+});
+
+test('team directory batches profiles once and preserves claim priority and fallback accounts',async()=>{
+ const f=fixture(),batches=[];
+ for(let i=0;i<110;i++)f.data.set('discord:user:'+i,{discordId:String(i)});
+ f.data.set('discord:user:second',{discordId:'second',team:'Northern Illinois'});
+ f.data.set('discord:user:third',{discordId:'third',team:'Michigan'});
+ const read=f.env.AUTH_KV.get;
+ f.env.AUTH_KV.get=async (key,type)=>{
+   if(Array.isArray(key))batches.push(key);
+   return read(key,type);
+ };
+ const body=await (await f.call(teams,undefined,'staying')).json();
+ assert.equal(body.links['northern illinois'].discordId,'staying');
+ assert.equal(body.links.michigan.discordId,'third');
+ assert.deepEqual(body.claimedTeams,['michigan']);
+ assert.ok(batches.every(keys=>keys.length<=100));
+ assert.equal(batches.length,3);
+ assert.equal(new Set(batches.flat()).size,batches.flat().length);
 });
 
 test('self-link, moderator reassignment, and account replacement cannot assign any contracted team or its abbreviation',async()=>{

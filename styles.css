@@ -1218,6 +1218,13 @@ html { scrollbar-gutter: stable; }
 .rb-recap-row time { font-size:10px; line-height:1.5; color:var(--slate); text-align:right; flex:0 0 56px; }
 .rb-recap-card > button { border-top:1px solid var(--hairline); margin-top:auto; padding:10px 16px; text-align:left; color:#e0e1e3; }
 .rb-recap-empty, .rb-recap-error { font-size:13px; padding:20px 16px; margin:0; color:var(--slate); }
+:is(.rb-recap-card,.rb-recap-expanded) > .rb-recap-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; text-align:center; }
+.rb-recap-wins > .rb-recap-empty { font-weight:500; }
+.rb-recap-ball { display:flex; align-items:center; gap:14px; color:var(--gold); }
+.rb-recap-ball::before, .rb-recap-ball::after { content:""; width:44px; height:1px; background:linear-gradient(90deg,transparent,#efc55c66); }
+.rb-recap-ball::after { transform:rotate(180deg); }
+.rb-recap .rb-recap-class-link { display:flex; align-items:center; justify-content:space-between; width:100%; border-top:1px solid var(--hairline); padding:10px 16px; }
+.rb-recap-class-link span { color:var(--gold); }
 .rb-recap-list { margin-top:12px; }
 .rb-recap-list time { flex-basis:auto; }
 .rb-recap-row.rb-recap-own-star { background:linear-gradient(100deg,#efc55c20,transparent); box-shadow:inset 3px 0 #efc55c; }
@@ -1270,6 +1277,19 @@ html { scrollbar-gutter: stable; }
   .rb-recap-pages input { width:44px; min-height:40px; }
 }
 .rb-recap-tabs { display:none; }
+.rb-recap-list-bar { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--hairline); }
+.rb-recap-list-bar .rb-recap-tabs { display:flex; margin:0; gap:3px; background:var(--ink); border:1px solid var(--hairline); border-radius:8px; padding:3px; }
+.rb-recap-list-bar .rb-recap-tabs button { padding:8px 14px; border-radius:5px; white-space:nowrap; }
+.rb-recap-list-bar [data-recap=close] { margin-left:auto; min-height:38px; }
+.rb-recap-short { display:none; }
+@media(max-width:720px){
+  .rb-recap-list-bar { padding:8px; gap:4px; }
+  .rb-recap-list-bar .rb-recap-tabs { flex:1; min-width:0; }
+  .rb-recap-list-bar .rb-recap-tabs button { padding-inline:1px; }
+  .rb-recap-list-bar [data-recap=close] { min-width:38px; font-size:24px; line-height:1; }
+  .rb-recap-long { display:none; }
+  .rb-recap-short { display:inline; }
+}
 .rb-recap.rb-recap-watch { margin-bottom:16px; }
 @media(min-width:1021px) and (max-width:1130px){
   .rb-recap-label { gap:6px; padding:10px 12px; }
