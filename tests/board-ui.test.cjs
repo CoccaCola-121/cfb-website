@@ -15,7 +15,7 @@ const source = script.slice(0, boot) + `
     loadWatchlist, toggleWatchlist, requestWatchlistBulk, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, setWatchlistAuto, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
-    refreshRankings, setSession(value){ SESSION = value; } };
+    refreshRankings, readBootLeague, setBootProgress, setSession(value){ SESSION = value; } };
 })();`;
 
 function element(attributes = {}) {
@@ -395,6 +395,34 @@ test('team borders remain visible for every built-in school, including navy and 
   assert.equal(app.teamBorderColor({ primary: 'invalid' }), '#85888b');
 });
 
+test('boot progress follows decoded league bytes and never reverses on a late response', async () => {
+  const {app, context, elements} = harness();
+  Object.assign(context, {TransformStream, Response});
+  const progress = [];
+  const bar = elements['rb-boot-progress'] = element({'aria-valuenow':'15'});
+  bar.firstElementChild = element();
+  elements['rb-boot-message'] = element();
+  elements['rb-boot-percent'] = {set textContent(value){ progress.push(value); }};
+  const {onRequestGet} = await import('../functions/api/league/state.js');
+  const response = await onRequestGet({env:{AUTH_KV:{get:async()=>({updatedAt:3, label:'Hércules'})}}});
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  assert.equal(Number(response.headers.get('x-league-bytes')), bytes.length);
+  const stream = new ReadableStream({start(controller){
+    controller.enqueue(bytes.slice(0, Math.ceil(bytes.length/2)));
+    controller.enqueue(bytes.slice(Math.ceil(bytes.length/2)));
+    controller.close();
+  }});
+  const data = await app.readBootLeague(new Response(stream, {headers:response.headers}));
+  assert.equal(data.state.label, 'Hércules');
+  assert.deepEqual(progress, ['20%', '42%', '65%']);
+  app.setBootProgress(100, 'Ready');
+  app.setBootProgress(75, 'Late');
+  assert.equal(bar.getAttribute('aria-valuenow'), '100');
+  assert.equal(bar.firstElementChild.style.width, '100%');
+  assert.equal(elements['rb-boot-message'].textContent, 'Ready');
+  assert.deepEqual(await app.readBootLeague(Response.json(data)), data);
+});
+
 test('247 shows the current school rank on My Commits and leaves past cycles alone', async () => {
   const {app, context, elements} = harness();
   assert.match(app.renderTeamsPage(), /data-team-sort="rank"/);
@@ -404,10 +432,10 @@ test('247 shows the current school rank on My Commits and leaves past cycles alo
   context.window.location.protocol = 'https:';
   context.fetch = async url => {
     assert.equal(url, '/api/rankings');
-    return {ok:true, json:async () => ({ok:true, stale:true, teams:{'michigan state':{rank:10}, ucla:{rank:1}}})};
+    return {ok:true, json:async () => ({ok:true, stale:true, teams:{'michigan state':{rank:10,tied:true}, ucla:{rank:1}}})};
   };
   await app.refreshRankings();
-  assert.equal(badge.textContent, '#10');
+  assert.equal(badge.textContent, 'T-10');
   assert.match(status.textContent, /cached/);
   app.UI.myCommitsTab = 'history';
   assert.doesNotMatch(app.renderMyCommits(), /rb-commit-rank/);

@@ -20,7 +20,14 @@ export async function onRequestGet({ env, request }) {
       if(version && request.headers.get('if-none-match')==='"'+version+'"')return new Response(null,{status:304,headers:{etag:'"'+version+'"','cache-control':'private, no-cache'}});
     }
     const state=await readLeagueState(env);
-    return json({ok:true,state:state || null,storage:env.LEAGUE_DB?'d1':'kv'},{headers:{etag:'"'+(state?.updatedAt || 0)+'"','cache-control':'private, no-cache'}});
+    // Fetch exposes decompressed bytes, while Content-Length may describe gzip.
+    const body = new TextEncoder().encode(JSON.stringify({ok:true,state:state || null,storage:env.LEAGUE_DB?'d1':'kv'}));
+    return new Response(body, {headers:{
+      'content-type':'application/json; charset=utf-8',
+      'x-league-bytes':String(body.byteLength),
+      etag:'"'+(state?.updatedAt || 0)+'"',
+      'cache-control':'private, no-cache'
+    }});
   }
   catch { return json({ok:false,error:'The board is temporarily busy. Please retry shortly.'},{status:503}); }
 }

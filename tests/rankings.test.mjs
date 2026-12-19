@@ -15,6 +15,22 @@ test('247 preserves source ranks and zeros, normalizes school names and rejects 
   assert.throws(() => parseRankings(header), /No 247/);
 });
 
+test('247 shares the best source rank for equal scores and all empty classes', () => {
+  const teams = parseRankings(header + [
+    '1,UCLA,5.100,8', '3,Army,3.500,4', '2,Navy,3.500,5', '4,Rice,3.499,5',
+    '6,Virginia,0.000,0', '5,SMU,0.000,0', '7,Stanford,0.000,0'
+  ].join('\n'));
+  assert.equal(teams.ucla.rank, 1);
+  assert.equal(teams.army.rank, 2);
+  assert.equal(teams.navy.rank, 2);
+  assert.ok(teams.army.tied && teams.navy.tied);
+  assert.equal(teams.rice.rank, 4);
+  assert.ok(!teams.rice.tied);
+  for (const school of ['virginia', 'smu', 'stanford']) {
+    assert.deepEqual(teams[school], {rank:5, score:0, recruits:0, tied:true});
+  }
+});
+
 test('247 shares cached results, labels stale rankings and handles an unavailable sheet', async t => {
   let saved, calls = 0;
   const original = globalThis.caches;

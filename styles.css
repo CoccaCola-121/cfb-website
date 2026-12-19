@@ -537,23 +537,18 @@ select.rb-input {
 .rb-boot { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; border-top: 5px solid var(--accent); padding: 36px clamp(24px, 5vw, 80px) 24px; }
 .rb-boot-masthead { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--hairline); padding-bottom: 28px; }
 .rb-boot-masthead > .rb-eyebrow { color: var(--slate); }
-.rb-boot-content { width: 100%; max-width: 440px; margin: auto; padding: 88px 0 112px; }
-.rb-boot-content > .rb-eyebrow { color: var(--slate); margin: 0 0 18px; }
-.rb-boot-content h1 { font-family: var(--display); font-size: clamp(32px, 4vw, 46px); font-weight: 500; text-transform: uppercase; line-height: 1.2; letter-spacing: -.015em; margin: 0 0 16px; }
-.rb-boot-message { color: var(--slate); font-size: 16px; margin: 0 0 36px; }
-.rb-boot-progress { height: 3px; background: var(--hairline); overflow: hidden; }
-.rb-boot-progress > span { display: block; width: 36%; height: 100%; background: var(--accent); animation: rb-loading 1.8s ease-in-out infinite; }
-.rb-boot-stages { display: flex; flex-wrap: wrap; gap: 20px 40px; margin-top: 20px; }
-.rb-boot-stage { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; color: var(--slate); }
-.rb-boot-stage > i { width: 6px; height: 6px; border: 1px solid #7E8286; border-radius: 50%; }
-.rb-boot-stage-active { color: var(--chalk); }
-.rb-boot-stage-active > i { background: var(--accent); border-color: var(--accent); }
-.rb-boot-stage-done > i { background: #76A886; border-color: #76A886; }
+.rb-boot-exit { position:fixed; inset:0; z-index:10000; overflow:hidden; pointer-events:none; }
+.rb-boot-content { width:100%; max-width:520px; margin:auto; padding:clamp(32px,10vh,88px) 0 clamp(48px,14vh,112px); }
+.rb-boot-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.rb-boot-heading h1 { font:500 clamp(23px,7.8vw,44px)/1.2 var(--display); text-transform:uppercase; letter-spacing:-.015em; margin:0; }
+#rb-boot-percent { color:var(--gold); font:600 clamp(23px,7.8vw,44px)/1.2 var(--display); }
+#rb-boot-progress { position:relative; height:14px; border-radius:4px; overflow:hidden; background:var(--hairline); }
+#rb-boot-progress > span { display:block; width:0; height:100%; background:linear-gradient(90deg,var(--accent),#f2535b); transition:width .15s linear; }
+#rb-boot-progress::after { content:""; position:absolute; inset:0; background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),var(--ink) calc(10% - 2px) 10%); right:-2px; }
+#rb-boot-message { color:var(--slate); font-size:14px; margin:14px 0 0; }
 .rb-boot-footer { color: var(--slate); font-size: 12px; text-align: center; }
-@keyframes rb-loading { 0% { transform: translateX(-110%); } 100% { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) {
   .rb-root *, .rb-root *::before, .rb-root *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-  .rb-boot-progress > span { width: 100%; opacity: .65; }
 }
 @media (max-width: 720px) {
   .rb-root { padding: 24px 20px 40px; }

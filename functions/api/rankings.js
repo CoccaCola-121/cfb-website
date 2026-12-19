@@ -20,12 +20,28 @@ export function parseRankings(csv) {
     teams[key] = {rank: +rank, score: +score, recruits: +recruits};
   }
   if (!Object.keys(teams).length) throw Error('No 247 rankings');
+  // The sheet numbers rows independently. Share the best place for a score
+  // without closing gaps or changing places when the UI filters schools.
+  const groups = new Map();
+  for (const entry of Object.values(teams)) {
+    const score = entry.recruits ? entry.score.toFixed(3) : '0.000';
+    if (!groups.has(score)) groups.set(score, []);
+    groups.get(score).push(entry);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const rank = Math.min(...group.map(entry => entry.rank));
+    for (const entry of group) {
+      entry.rank = rank;
+      entry.tied = true;
+    }
+  }
   return teams;
 }
 
 export async function onRequestGet({request, waitUntil}) {
   const cache = globalThis.caches?.default;
-  const key = new URL('/api/rankings/247-v1', request.url).href;
+  const key = new URL('/api/rankings/247-v2', request.url).href;
   let saved;
   if (cache) {
     const hit = await cache.match(key).catch(() => null);

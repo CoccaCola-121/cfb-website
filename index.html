@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=rankings-live" onerror="this.onerror=null;this.href='/styles.css?v=rankings-live-retry'">
+<link rel="stylesheet" href="/styles.css?v=boot-progress" onerror="this.onerror=null;this.href='/styles.css?v=boot-progress-retry'">
 </head>
 <body>
 
@@ -30,11 +30,12 @@
 <main class="rb-boot">
   <header class="rb-boot-masthead"><span class="rb-brand"><img src="/NZCFL.jpg" alt="NZCFL" width="40" height="40"><span class="rb-brand-name">Recruit<span>HQ</span></span></span><span class="rb-eyebrow">League recruiting</span></header>
   <section class="rb-boot-content" aria-labelledby="rb-boot-title">
-    <p class="rb-eyebrow">NZCFL / RecruitHQ</p>
-    <h1 id="rb-boot-title">Loading RecruitHQ</h1>
-    <p class="rb-boot-message" role="status" aria-live="polite">Getting the latest league data.</p>
-    <div class="rb-boot-progress" aria-hidden="true"><span></span></div>
-    <div class="rb-boot-stages"><span class="rb-boot-stage rb-boot-stage-active"><i aria-hidden="true"></i>League data</span><span class="rb-boot-stage"><i aria-hidden="true"></i>Coach account</span></div>
+    <div class="rb-boot-heading">
+      <h1 id="rb-boot-title">Loading RecruitHQ</h1>
+      <span id="rb-boot-percent" aria-hidden="true">0%</span>
+    </div>
+    <div id="rb-boot-progress" role="progressbar" aria-labelledby="rb-boot-title" aria-describedby="rb-boot-message" aria-valuenow="0"><span></span></div>
+    <p id="rb-boot-message" role="status">Starting RecruitHQ…</p>
   </section>
   <footer class="rb-boot-footer">Every offer. On the record.</footer>
 </main>
@@ -778,6 +779,43 @@ function deleteStored(key, shared){
   return Promise.resolve();
 }
 
+function setBootProgress(percent, message){
+  const bar = document.getElementById('rb-boot-progress');
+  if (!bar || percent <= Number(bar.getAttribute('aria-valuenow'))) return;
+  bar.setAttribute('aria-valuenow', String(percent));
+  bar.firstElementChild.style.width = percent + '%';
+  document.getElementById('rb-boot-percent').textContent = percent + '%';
+  if (message) document.getElementById('rb-boot-message').textContent = message;
+}
+
+async function readBootLeague(response){
+  const total = Number(response.headers?.get('x-league-bytes'));
+  if (!total || !response.body?.pipeThrough || typeof TransformStream === 'undefined') return response.json();
+  setBootProgress(20, 'Downloading league data…');
+  let loaded = 0;
+  const stream = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller){
+      loaded += chunk.byteLength;
+      setBootProgress(20 + Math.floor(45 * Math.min(1, loaded / total)));
+      controller.enqueue(chunk);
+    }
+  }));
+  return new Response(stream).json();
+}
+
+function finishBoot(){
+  setBootProgress(100, 'Ready');
+  const boot = document.querySelector('.rb-boot');
+  if (!boot?.animate || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Let the bar finish while the app renders underneath it.
+  const exit = document.createElement('div');
+  exit.className = 'rb-root rb-entry rb-boot-exit';
+  exit.setAttribute('aria-hidden','true');
+  exit.append(boot);
+  document.body.append(exit);
+  exit.animate([{opacity:1},{opacity:0}], {delay:150,duration:140}).onfinish = ()=>exit.remove();
+}
+
 let bootPromise=null;
 function loadAll(){
   if(bootPromise)return bootPromise;
@@ -786,14 +824,17 @@ function loadAll(){
 }
 async function bootApp(){
  try{
+  setBootProgress(10, 'Reading saved data…');
   try {
     const res = await getStored(DB_KEY, true);
     if (res && res.value) DB = Object.assign(DB, JSON.parse(res.value));
   } catch (e) { /* first run */ }
-  await syncLeagueState(false, {force:true});
+  setBootProgress(15, 'Connecting to the league…');
+  await syncLeagueState(false, {force:true, readJson:readBootLeague});
+  setBootProgress(70, 'Preparing the recruiting board…');
   await ensureDefaultSeasonData();
   dbReady = true;
-  render();
+  setBootProgress(75, 'Checking your Discord session…');
   await loadServerAuth();
   sessionReady = true;
   restoreSuspendedOffer();
@@ -801,6 +842,7 @@ async function bootApp(){
    UI.leagueSyncError='Loading was interrupted. Refresh the board to reconnect; your saved offer draft is kept.';
  }finally{
    dbReady=true;sessionReady=true;
+   finishBoot();
    startLeagueSync();render();
  }
 }
@@ -831,6 +873,7 @@ async function loadServerAuth(){
   UI.modLogEntries=[];UI.modLogLoaded=false;UI.modLogNext=null;
         UI.loginStep = 'team';
       }
+      setBootProgress(90, 'Loading teams…');
       await loadTeamAvailability();
       if (SESSION) void loadWatchlist();
     }
@@ -1049,7 +1092,7 @@ async function syncLeagueState(renderAfter, options){
   options = options || {};
   if (!options.force && Date.now() - lastLocalChangeAt < 2500) return false;
   try {
-    const {response:res,data} = await offerRequest('/api/league/state'+(options.force?'?refresh='+Date.now():''), { credentials: 'include', cache:'no-store', headers:!options.force && UI.strongStorage && DB.updatedAt ? {'if-none-match':'"'+DB.updatedAt+'"'} : {} });
+    const {response:res,data} = await offerRequest('/api/league/state'+(options.force?'?refresh='+Date.now():''), { readJson:options.readJson, credentials: 'include', cache:'no-store', headers:!options.force && UI.strongStorage && DB.updatedAt ? {'if-none-match':'"'+DB.updatedAt+'"'} : {} });
     if(res.status===304){UI.leagueVerified=true;return false;}
     if (!res.ok || !data?.state)throw Error('Could not refresh the board.');
     if(UI.savingVisits)return false;
@@ -3034,7 +3077,12 @@ async function offerRequest(url, options={}, timeoutMs=15000, timeoutMessage='Th
   });
   try {
     return await Promise.race([
-      (async()=>{const response=await fetch(url,{cache:'no-store',...options,...(controller?{signal:controller.signal}:{})});const data=response.status===304?null:await response.json();return {response,data};})(),
+      (async()=>{
+        const {readJson, ...init} = options;
+        const response = await fetch(url,{cache:'no-store',...init,...(controller?{signal:controller.signal}:{})});
+        const data = response.status === 304 ? null : await (readJson ? readJson(response) : response.json());
+        return {response,data};
+      })(),
       timeout
     ]);
   }finally{clearTimeout(timer);pendingOfferRequests.delete(pending);}
@@ -3567,6 +3615,7 @@ function updatePageMarkup(root,html,focusedBoardSearch){
 }
 
 function render(){
+  if (!dbReady || !sessionReady) return;
   const activitySearch=!UI.restorePageScroll && document.activeElement?.id==='rb-activity-search'?document.activeElement:null;
   const activitySelection=activitySearch && [activitySearch.selectionStart,activitySearch.selectionEnd];
   const boardSearch=document.getElementById('rb-board-search');
@@ -3580,12 +3629,7 @@ function render(){
   const root = document.getElementById('rb-app');
   const previousNav = document.getElementById('rb-main-nav');
   const navScrollLeft = previousNav ? previousNav.scrollLeft : 0;
-  root.classList.toggle('rb-entry', !dbReady || !sessionReady || !SESSION);
-  if (!dbReady || !sessionReady){
-    root.innerHTML = renderLoadingPage();
-    bindEvents();
-    return;
-  }
+  root.classList.toggle('rb-entry', !SESSION);
   resolveRouteSlugs();
   if (UI.view === 'thread' || UI.view === 'teamcommits' || UI.view === 'teamoffers') syncBrowserRoute(true);
   if (!SESSION){
@@ -3684,18 +3728,6 @@ function renderArrow(){
 
 function renderDiscordIcon(){
   return '<svg class="rb-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4a19.8 19.8 0 0 0-4.9-1.5l-.6 1.2a18.3 18.3 0 0 0-5.6 0l-.6-1.2a19.7 19.7 0 0 0-4.9 1.5C.6 9 .1 13.5.4 18a20 20 0 0 0 6 3l1.2-2a12 12 0 0 1-1.9-.9l.5-.4a14.1 14.1 0 0 0 11.6 0l.5.4a12 12 0 0 1-1.9.9l1.2 2a20 20 0 0 0 6-3c.4-5.2-.8-9.6-3.3-13.6ZM8.4 15.2c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.1 1.1 2.1 2.4-.9 2.4-2.1 2.4Zm7.2 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.1 1.1 2.1 2.4-.9 2.4-2.1 2.4Z"/></svg>';
-}
-
-function renderLoadingPage(){
-  return '<main class="rb-boot">' +
-    '<header class="rb-boot-masthead">' + renderBrand() + '<span class="rb-eyebrow">League recruiting</span></header>' +
-    '<section class="rb-boot-content" aria-labelledby="rb-boot-title">' +
-      '<p class="rb-eyebrow">NZCFL / RecruitHQ</p><h1 id="rb-boot-title">Loading RecruitHQ</h1>' +
-      '<p class="rb-boot-message" role="status" aria-live="polite">' + (dbReady ? 'Checking your Discord session.' : 'Getting the latest league data.') + '</p>' +
-      '<div class="rb-boot-progress" aria-hidden="true"><span></span></div>' +
-      '<div class="rb-boot-stages"><span class="rb-boot-stage ' + (dbReady ? 'rb-boot-stage-done' : 'rb-boot-stage-active') + '"><i aria-hidden="true"></i>League data' + (dbReady ? '<span class="rb-sr-only"> loaded</span>' : '') + '</span>' +
-      '<span class="rb-boot-stage' + (dbReady ? ' rb-boot-stage-active' : '') + '"><i aria-hidden="true"></i>Coach account</span></div>' +
-    '</section><footer class="rb-boot-footer">Every offer. On the record.</footer></main>';
 }
 
 function renderHomePage(){
@@ -5117,19 +5149,24 @@ function sortTeamCards(){
   });
 }
 
+function rankLabel(entry){
+  return (entry.tied ? 'T-' : '#') + entry.rank;
+}
+
 function displayRankings(){
   const status = document.getElementById('rb-ranking-status');
   if (!status) return;
   const {teams, stale} = rankings247;
   const own = document.getElementById('rb-commit-rank');
   const row = own && teams?.[own.dataset.team];
-  if (own) own.textContent = row ? '#' + row.rank : '';
+  if (own) own.textContent = row ? rankLabel(row) : '';
   status.textContent = !teams ? (stale ? '247 rankings unavailable' : 'Loading 247 rankings…')
     : own && !row ? 'No 247 rank listed' : stale ? 'Showing cached 247 rankings' : '';
   document.querySelectorAll('[data-team-card]').forEach(card=>{
     const entry = teams?.[teamKey(card.dataset.openTeamCommits)];
     const badge = card.querySelector('.rb-rank');
-    badge.textContent = entry ? '#' + entry.rank : '—';
+    badge.textContent = entry ? rankLabel(entry) : '—';
+    badge.title = entry?.tied ? 'Tied for 247 rank ' + entry.rank : '247 rank';
     badge.classList.toggle('rb-top-rank', !!entry && entry.rank <= 3);
     card.querySelector('.rb-ranking-details').textContent = entry
       ? entry.score.toFixed(3) + ' pts · ' + entry.recruits + (entry.recruits === 1 ? ' recruit' : ' recruits')
