@@ -1119,7 +1119,11 @@ html { scrollbar-gutter: stable; }
 .rb-offer-commit-own{color:#a4e4b5;border-color:#477d55;background:rgba(88,191,114,.12);font-weight:600;}
 .rb-offer-commit-away{color:var(--slate);background:var(--panel-alt);}
 .rb-my-offer-actions.rb-has-commit-status{flex-wrap:wrap;min-width:0;}
-@media(max-width:760px){.rb-my-offer-summary-grid .rb-my-offer-actions.rb-has-commit-status{display:flex !important;grid-column:1 / -1;justify-content:flex-start !important;}}
+@media(max-width:760px){
+  .rb-my-offer-summary-grid .rb-my-offer-actions:is(.rb-has-commit-status,:has([data-unrescind-offer])) {
+    display:flex !important; grid-column:1 / -1; justify-content:flex-start !important;
+  }
+}
 
 .rb-rescinded-badge{color:var(--alert);border-color:var(--alert);background:rgba(210,86,76,.09);font-size:11px;}
 /* Applied conditional rules: compact summary, readable activity, separate actions. */

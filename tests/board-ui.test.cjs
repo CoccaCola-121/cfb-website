@@ -2637,10 +2637,18 @@ test('My Offers switch partitions active, rescinded, and committed offers',()=>{
   app.UI.myOffersFilter=filter;
   const html=app.renderMyOffers();
   assert.equal((html.match(/data-my-offer-card="1"/g)||[]).length,count);
+  assert.equal(html.includes('data-unrescind-offer="offer-rescinded"'),filter!=='active');
   assert.match(html,new RegExp('data-my-offers-filter="'+filter+'" aria-pressed="true"'));
   if(filter==='active')assert(!html.includes('data-search="1 #1 recruit rescinded'));
   if(filter==='inactive')assert(!html.includes('data-search="1 #1 recruit active'));
  }
+ app.UI.prospectId='rescinded';
+ assert.match(app.renderProspectDetail(),/data-unrescind-offer="offer-rescinded"/);
+ app.DB.offersLocked=true;
+ assert.doesNotMatch(app.renderMyOffers()+app.renderProspectDetail(),/data-unrescind-offer/);
+ app.DB.offersLocked=false;
+ app.DB.prospects.rescinded.commitTeam='USC';
+ assert.doesNotMatch(app.renderMyOffers()+app.renderProspectDetail(),/data-unrescind-offer/);
  app.DB.offersByProspect={};
  assert.match(app.renderMyOffers(),/No inactive offers/);
 });

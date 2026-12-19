@@ -2671,13 +2671,53 @@ function requestSingleRescind(prospectId, offerId){
   render();
 }
 
+function unrescindButton(prospectId,offer){
+  if (DB.prospects[prospectId]?.commitTeam || offer.rescindReason==='Rescinded after coaching change.') return '';
+  if (offersLocked()) return '<button type="button" class="rb-btn" disabled>Offers locked</button>';
+  return '<button type="button" class="rb-btn rb-btn-gold" data-unrescind-offer="'+escapeHtml(offer.id)+'" data-prospect-id="'+escapeHtml(prospectId)+'">Unrescind</button>';
+}
+
+function requestUnrescind(prospectId,offerId){
+  if (!SESSION || UI.submitting || offersLocked() || DB.prospects[prospectId]?.commitTeam) return;
+  const offer=findAnyOfferForTeam(prospectId,SESSION.team);
+  if (!offer?.rescinded || offer.id!==offerId) return;
+  UI.rescindError=null;
+  UI.pendingSingleRescind={prospectId,offerId,restore:true,rescindedAt:offer.rescindedAt ?? null,classKey:conditionalClassKey()};
+  render();
+}
+
+async function unrescindOffer(pending){
+  const {prospectId,offerId,rescindedAt,classKey}=pending;
+  UI.submitting=true;
+  pending.error='';
+  render();
+  try{
+    const {response,data}=await offerRequest('/api/offers/unrescind',{
+      method:'POST', credentials:'include', headers:{'content-type':'application/json'},
+      body:JSON.stringify({prospectId,offerId,rescindedAt,classKey})
+    },30000,'The server did not confirm the restoration. Refresh My Offers to check its status.');
+    if(!response.ok || !data?.ok || !data.state)throw Error(data?.error || 'Could not confirm the restoration.');
+    mergeLeagueState(data.state);
+    UI.pendingSingleRescind=null;
+    UI.lastSummary={message:'Offer restored for '+DB.prospects[prospectId].name+'.',dismissAt:Date.now()+6000};
+  }catch(error){
+    pending.error=error.message || 'Could not restore this offer.';
+  }finally{
+    UI.submitting=false;
+    render();
+  }
+}
+
 function cancelSingleRescind(){
+  if(UI.submitting)return;
   UI.pendingSingleRescind = null;
   render();
 }
 
 function confirmSingleRescind(){
   const pending = UI.pendingSingleRescind;
+  if(UI.submitting)return;
+  if(pending?.restore)return unrescindOffer(pending);
   UI.pendingSingleRescind = null;
   if (!pending) return;
   rescindOfferById(pending.prospectId, pending.offerId);
@@ -3853,6 +3893,7 @@ function renderNav(){
 
 function summaryBannerText(){
   const s = UI.lastSummary;
+  if (s.message) return s.message;
   let text;
   if (s.error) text = 'Something went wrong reading that offer sheet. Try again.';
   else if (s.errorText) text = s.errorText;
@@ -5112,7 +5153,7 @@ function renderMyOffers(){
       const otherScholarships=otherScholarshipTeams(p);
       const searchText = [p.rank, '#' + p.rank, p.name, p.hometown, p.storyline].join(' ').toLowerCase();
       html += '<div class="rb-card rb-mobile-tight" data-my-offer-card="1" data-other-scholarships="' + (otherScholarships.length?'true':'false') + '" data-own-offer-type="' + NZCFLAutoCommits.offerKind(DB,p,o) + '" data-position-bucket="' + escapeHtml(bucket) + '" data-search="' + escapeHtml(searchText) + '" style="padding:14px 18px;">';
-      html += '<details>';
+      html += '<details data-offer-key="'+escapeHtml(JSON.stringify([row.prospectId,o.id]))+'">';
       html += '<summary class="rb-offer-summary rb-my-offer-summary-grid" style="list-style:none;cursor:pointer;">';
       html += '<span style="min-width:0;display:flex;flex-direction:column;gap:10px;">';
       html += '<span class="rb-my-offer-meta">' +
@@ -5125,7 +5166,7 @@ function renderMyOffers(){
       if(Number(p.rank)>=501 && otherScholarships.length)html += '<span class="rb-other-scholarships">'+(NZCFLAutoCommits.offerKind(DB,p,o)==='scholarship'?'Other scholarships: ':'Scholarships: ')+escapeHtml(otherScholarships.join(', '))+'</span>';
       html += '<span class="rb-my-offer-visits" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' + visitBadges(o.visits, true) + '</span>';
       html += '</span>';
-      html += '<span class="rb-my-offer-actions'+(p.commitTeam?' rb-has-commit-status':'')+'" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;white-space:nowrap;">' + (p.commitTeam ? '<span class="rb-offer-commit-status '+(teamKey(p.commitTeam)===teamKey(SESSION.team)?'rb-offer-commit-own':'rb-offer-commit-away')+'">'+(teamKey(p.commitTeam)===teamKey(SESSION.team)?'✓ Committed to you':'Committed to '+escapeHtml(p.commitTeam))+'</span>' : '') + (o.rescinded ? '' : (p.commitTeam ? '' : (recruitingStage() === 'hs' ? '<button class="rb-btn" data-edit-offer="' + escapeHtml(row.prospectId) + ':' + escapeHtml(o.id) + '">Edit</button>' : '') + '<button class="rb-btn" data-rescind-offer="' + escapeHtml(row.prospectId) + ':' + escapeHtml(o.id) + '">Rescind</button>')) + '</span>';
+      html += '<span class="rb-my-offer-actions'+(p.commitTeam?' rb-has-commit-status':'')+'" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;white-space:nowrap;">' + (p.commitTeam ? '<span class="rb-offer-commit-status '+(teamKey(p.commitTeam)===teamKey(SESSION.team)?'rb-offer-commit-own':'rb-offer-commit-away')+'">'+(teamKey(p.commitTeam)===teamKey(SESSION.team)?'✓ Committed to you':'Committed to '+escapeHtml(p.commitTeam))+'</span>' : '') + (o.rescinded ? unrescindButton(row.prospectId,o) : (p.commitTeam ? '' : (recruitingStage() === 'hs' ? '<button class="rb-btn" data-edit-offer="' + escapeHtml(row.prospectId) + ':' + escapeHtml(o.id) + '">Edit</button>' : '') + '<button class="rb-btn" data-rescind-offer="' + escapeHtml(row.prospectId) + ':' + escapeHtml(o.id) + '">Rescind</button>')) + '</span>';
       html += '<span class="rb-mobile-only rb-offer-expand" aria-hidden="true">' + renderArrow() + '</span>';
       html += '</summary>';
       html += '<div style="margin-top:10px;">' + renderOfferBlock(o, { prospect: p, expanded: true, fullText: true, hideHeader: true, hideUpgrade: true }) + '</div>';
@@ -6517,7 +6558,7 @@ function renderProspectDetail(){
   html += '<div class="rb-stat" style="font-size:13px;color:var(--slate);margin-top:4px;">' + escapeHtml(p.position) + (p.rating ? ' &middot; ' + escapeHtml(p.rating) : '') + (p.hometown && recruitingStage() !== 'cpr' ? ' &middot; ' + escapeHtml(p.hometown) : '') + '</div>';
   html += '</div>';
   html += '<div class="rb-profile-actions">' + renderPitchBadge(p) +
-    (SESSION && !p.commitTeam ? (sessionOffer ? '<button class="rb-btn" disabled title="Your team already has an offer on this recruit">Offer submitted</button>' : (offersLocked() ? '<button class="rb-btn" disabled title="Offers are locked">Offers locked</button>' : '<button class="rb-btn rb-btn-gold" data-open-submit="' + escapeHtml(p.id) + '">Submit offer</button>')) : '') +
+    (SESSION && !p.commitTeam ? (sessionOffer?.rescinded ? unrescindButton(p.id,sessionOffer) : sessionOffer ? '<button class="rb-btn" disabled title="Your team already has an offer on this recruit">Offer submitted</button>' : (offersLocked() ? '<button class="rb-btn" disabled title="Offers are locked">Offers locked</button>' : '<button class="rb-btn rb-btn-gold" data-open-submit="' + escapeHtml(p.id) + '">Submit offer</button>')) : '') +
     renderQuickWalkon(p) +
     (p.commitTeam ? renderCommittedTag(p.commitTeam, true, { view: 'prospect', prospectId: p.id, label: p.name }) : '') +
     (recruitingStage() !== 'hs' ? '' : '<span>' + starsOrLabel(p.stars) + '</span>') + '</div>';
@@ -6926,7 +6967,7 @@ function renderMassRescindFinalModal(){
       '<div style="font-size:14px;color:var(--text);line-height:1.5;margin-bottom:10px;">You are about to rescind <strong>' + count + ' offer' + (count === 1 ? '' : 's') + '</strong>.</div>' +
       '<div class="rb-card rb-stat" style="padding:10px 12px;background:var(--ink);font-size:12px;color:var(--slate);margin-bottom:14px;">' + escapeHtml(rescindFilterSummary(rule)) + '</div>' +
       '<p>Committed players are protected, including commitments recorded since this preview.</p>' +
-      '<div style="font-size:13px;color:var(--alert);line-height:1.45;margin-bottom:18px;">This cannot be undone. The offers will still show on the record as rescinded.</div>' +
+      '<div style="font-size:13px;color:var(--slate);line-height:1.45;margin-bottom:18px;">You can restore eligible offers individually from My Offers while recruiting is open.</div>' +
       '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">' +
         '<button class="rb-btn" id="rb-back-mass-rescind">Back to checklist</button>' +
         '<button class="rb-btn" id="rb-cancel-mass-rescind-final">Cancel</button>' +
@@ -6938,16 +6979,18 @@ function renderMassRescindFinalModal(){
 
 function renderSingleRescindConfirmModal(){
   const pending = UI.pendingSingleRescind || {};
+  const restore = pending.restore;
   const prospect = DB.prospects[pending.prospectId] || {};
   const offer = (DB.offersByProspect[pending.prospectId] || []).find(function(o){ return o.id === pending.offerId; }) || {};
   return '<div id="rb-rescind-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;z-index:65;">' +
-    '<div id="rb-rescind-dialog" class="rb-card" role="dialog" aria-modal="true" aria-labelledby="rb-rescind-title" tabindex="-1" style="padding:24px;width:520px;max-width:90vw;max-height:85dvh;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;border-color:#B33A32;">' +
-      '<div id="rb-rescind-title" class="rb-h" style="font-size:20px;margin-bottom:8px;color:#FFF2F1;">Rescind this offer?</div>' +
-      '<div style="font-size:14px;color:var(--text);line-height:1.5;margin-bottom:10px;">' + escapeHtml(offer.team || SESSION.team) + ' will rescind its offer to <strong>' + (recruitNumber(prospect) ? recruitNumber(prospect) + ' ' : '') + renderRecruitName(prospect.name || 'this recruit') + '</strong>.</div>' +
-      '<div style="font-size:13px;color:var(--alert);line-height:1.45;margin-bottom:18px;">This cannot be undone. The offer will still show on the record as rescinded.</div>' +
+    '<div id="rb-rescind-dialog" class="rb-card" role="dialog" aria-modal="true" aria-labelledby="rb-rescind-title" tabindex="-1" style="padding:24px;width:520px;max-width:90vw;max-height:85dvh;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;border-color:'+(restore?'var(--gold)':'#B33A32')+';">' +
+      '<div id="rb-rescind-title" class="rb-h" style="font-size:20px;margin-bottom:8px;">'+(restore?'Restore this offer?':'Rescind this offer?')+'</div>' +
+      '<div style="font-size:14px;line-height:1.5;margin-bottom:10px;">' + escapeHtml(offer.team || SESSION.team) + (restore?' will restore its '+(offerType(offer)==='scholarship'?'scholarship':'walk-on')+' offer to ':' will rescind its offer to ')+'<strong>' + (recruitNumber(prospect) ? recruitNumber(prospect) + ' ' : '') + renderRecruitName(prospect.name || 'this recruit') + '</strong>.</div>' +
+      '<div style="font-size:13px;color:var(--slate);line-height:1.45;margin-bottom:18px;">'+(restore?'The original pitch, promises and visits will stay on the offer. Current caps and rescind rules still apply.':'You can restore this offer from My Offers while recruiting is open and the player is still eligible.')+'</div>' +
+      (pending.error?'<p role="alert" style="color:#ff9189;">'+escapeHtml(pending.error)+'</p>':'')+
       '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">' +
-        '<button class="rb-btn" id="rb-cancel-single-rescind">Cancel</button>' +
-        '<button class="rb-btn rb-btn-danger" id="rb-confirm-single-rescind">Yes, rescind offer</button>' +
+        '<button class="rb-btn" id="rb-cancel-single-rescind" '+(UI.submitting?'disabled':'')+'>Cancel</button>' +
+        '<button class="rb-btn '+(restore?'rb-btn-gold':'rb-btn-danger')+'" id="rb-confirm-single-rescind" '+(UI.submitting?'disabled':'')+'>'+(restore?(UI.submitting?'Restoring…':'Unrescind offer'):'Yes, rescind offer')+'</button>' +
       '</div>' +
     '</div>' +
   '</div>';
@@ -7473,6 +7516,11 @@ function bindEvents(){
     const status=document.getElementById('rb-submit-error');if(status?.textContent)status.scrollIntoView({block:'nearest'});
   };
 
+  document.querySelectorAll('[data-unrescind-offer]').forEach(button=>button.onclick=event=>{
+    event.preventDefault();
+    event.stopPropagation();
+    requestUnrescind(button.dataset.prospectId,button.dataset.unrescindOffer);
+  });
   document.querySelectorAll('[data-rescind-offer]').forEach(function(el){
     el.onclick = function(e){
       if (e) {

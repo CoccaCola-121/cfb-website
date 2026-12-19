@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {initializeTransactionalState,readTransactionalState,writeTransactionalState} from '../functions/_lib/transactional-state.js';
 import {onRequestPost as rescind} from '../functions/api/offers/rescind.js';
+import {onRequestPost as restore} from '../functions/api/offers/unrescind.js';
 import {onRequestPut as save} from '../functions/api/league/state.js';
 import {signSession} from '../functions/_lib/auth.js';
 import {classKey} from '../functions/_lib/removed-players.js';
@@ -29,6 +30,68 @@ async function fixture(t){
  }
  return {db,seed,request,body:(ids,extra={})=>({classKey:classKey(seed),offers:ids.map(prospectId=>({prospectId,offerId:'o-'+prospectId})),...extra})};
 }
+
+async function rescindedFixture(t){
+ const f=await fixture(t);
+ const {state}=await (await f.request(rescind,f.body(['r2','r3']))).json();
+ const body={classKey:classKey(state),prospectId:'r2',offerId:'o-r2',rescindedAt:state.offersByProspect.r2[0].rescindedAt};
+ return {...f,body,state};
+}
+
+test('unrescind restores one original offer and is safe to retry',async t=>{
+ const f=await rescindedFixture(t);
+ const result=await f.request(restore,{...f.body,text:'Replacement',team:'Other',visits:{}});
+ assert.equal(result.status,200);
+ const {state}=await result.json();
+ assert.equal(state.offersByProspect.r2.length,1);
+ const offer=state.offersByProspect.r2[0],original=f.seed.offersByProspect.r2[0];
+ for(const key of Object.keys(original))assert.deepEqual(offer[key],original[key]);
+ assert.equal(offer.rescinded,false);
+ assert.ok(!offer.rescindedAt && !offer.rescindReason);
+ assert.equal(offer.editHistory[0].restoredRescind.at,f.body.rescindedAt);
+ assert.equal(offer.editHistory[0].restoredRescind.reason,'Mass rescind');
+ assert.deepEqual(state.offersByProspect.r3,f.state.offersByProspect.r3);
+ const retry=await (await f.request(restore,f.body)).json();
+ assert.deepEqual(retry.state,state);
+});
+
+test('unrescind rejects stale requests and other teams, locks, eligibility changes, caps and triggered rules',async t=>{
+ const f=await rescindedFixture(t);
+ assert.equal((await f.request(restore,f.body,'other')).status,409);
+ assert.equal((await f.request(restore,{...f.body,classKey:'previous'})).status,409);
+ assert.equal((await f.request(restore,{...f.body,rescindedAt:1})).status,409);
+ for(const [change,message] of [
+   [s=>s.offersLocked=true,/locked/],
+   [s=>s.prospects.r2.commitTeam='USC',/committed/],
+   [s=>s.offersByProspect.r2[0].text='Walk-On',/require a scholarship/],
+   [s=>s.offersByProspect.r2[0].rescindReason='Rescinded after coaching change.',/previous coach/],
+   [s=>s.recruitingLimits={ucla:{values:{'CB-total':1}}},/Cap reached/],
+   [s=>s.scholarshipCapacity={stage:'hs',sourceColumn:'D',teams:{ucla:{open:-2}}},/no scholarships/],
+   [s=>s.conditionalRescinds=[{id:'first',name:'One CB',count:1,enabled:true,team:'UCLA',positions:['CB']}],/One CB/]
+ ]){
+   const previous=await readTransactionalState(f.db);
+   const next=structuredClone(f.state);change(next);
+   await writeTransactionalState(f.db,next,previous);
+   const before=await readTransactionalState(f.db);
+   const result=await (await f.request(restore,f.body)).json();
+   assert.equal(result.ok,false,String(message));assert.match(result.error,message);
+   assert.deepEqual(await readTransactionalState(f.db),before);
+ }
+});
+
+test('unrescind rechecks the latest commitment if another write wins the transaction',async t=>{
+ const f=await rescindedFixture(t);
+ f.db.beforeBatch=async()=>{
+   f.db.beforeBatch=null;
+   const current=await readTransactionalState(f.db);
+   current.prospects.r2.commitTeam='USC';
+   await writeTransactionalState(f.db,current,current);
+ };
+ const response=await f.request(restore,f.body);
+ assert.equal(response.status,409);
+ assert.match((await response.json()).error,/committed/);
+ assert.equal((await readTransactionalState(f.db)).offersByProspect.r2[0].rescinded,true);
+});
 
 test('mass rescinds skip commitments to any team, preserve their offers, and retry without changes',async t=>{
  const f=await fixture(t),body=f.body(['r104','r2','r4','r104']);

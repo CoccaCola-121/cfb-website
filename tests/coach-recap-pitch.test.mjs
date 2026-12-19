@@ -157,6 +157,18 @@ test('activity search matches player and school names and abbreviations within t
     .map(e=>e.kind),['upgrade','offer']);
 });
 
+test('watchlist keeps the original rescind and reports a restored offer only once',()=>{
+  const state=board();
+  state.offersByProspect.e=[{team:'Beta',text:'Scholarship',createdAt:10,requestId:'initial',
+    editHistory:[{editedAt:30,restoredRescind:{at:20,kind:'scholarship',reason:'Mass rescind'}}]}];
+  const events=recap.collect(state,'Alpha',['e']).watch;
+  assert.deepEqual(events.map(e=>[e.kind,e.at]),[['offer',30],['rescind',20],['offer',10]]);
+  assert.equal(events[1].mass,true);
+  assert.equal(events[0].request,undefined);
+  assert.match(events[0].action,/restored its scholarship offer/);
+  assert.equal(recap.collect(state,'Alpha',['e'],{at:25}).watch.length,1);
+});
+
 test('each expanded recap list replaces all previews and renders each commitment once',()=>{
   const state=board();
   state.prospects.f={name:'Frank',rank:12,commitTeam:'Beta'};

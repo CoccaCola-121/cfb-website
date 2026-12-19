@@ -24,18 +24,24 @@
       if(!watched.has(id))continue;
       for(const o of state.offersByProspect?.[id] || []){
         if(!o.team || auto.key(o.team)===own)continue;
-        const event=(time,kind,action,offerType)=>{
+        const event=(time,kind,action,offerType,restoration)=>{
           const at=timestamp(time);
           if(baseline && at<=since)return;
           const item={id,at,kind,team:o.team,action:o.team+' '+action,offerType};
-          if(kind==='offer' && o.requestId)item.request=o.requestId;
-          if(kind==='rescind' && /^mass rescind$/i.test(o.rescindReason))item.mass=true;
+          if(kind==='offer' && !restoration && o.requestId)item.request=o.requestId;
+          if(kind==='rescind' && /^mass rescind$/i.test(restoration?restoration.reason:o.rescindReason))item.mass=true;
           result.watch.push(item);
         };
         const upgrade=(o.editHistory || []).find(e=>(e.changes || []).some(s=>/offer type:\s*walk[- ]?on\s*(?:→|->)\s*scholarship/i.test(s)));
         const current=auto.offerKind(state,p,o),initial=upgrade?'walkon':current;
         event(o.createdAt,'offer',initial==='scholarship'?'offered a scholarship':'offered a walk-on spot',initial);
         if(upgrade)event(upgrade.editedAt,'upgrade','upgraded to scholarship');
+        for(const edit of o.editHistory || []){
+          const prior=edit.restoredRescind;
+          if(!prior)continue;
+          if(prior.at)event(prior.at,'rescind','rescinded its offer',prior.kind,prior);
+          event(edit.editedAt,'offer','restored its '+typeLabel(prior.kind).toLowerCase()+' offer',prior.kind,prior);
+        }
         if(o.rescinded)event(o.rescindedAt,'rescind','rescinded its offer',current);
       }
     }
