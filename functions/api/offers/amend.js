@@ -1,9 +1,18 @@
 import '../../../offer-amendments.js';
 import '../../../offer-window.js';
+import '../../../visit-rules.js';
 import {getCurrentUser,json} from '../../_lib/auth.js';
 import {teamKey} from '../../_lib/teams-util.js';
 import {readLeagueState,writeLeagueState} from '../../_lib/league-state.js';
 import {queueLeagueBackup} from '../../_lib/backup.js';
+
+function pitchPromises(promises){
+  return (Array.isArray(promises)?promises:[]).slice(0,3).map(p=>({
+    text:String(p?.text || '').slice(0,5000),
+    title:String(p?.title || '').slice(0,80),
+    category:String(p?.category || '').slice(0,80)
+  }));
+}
 
 // Replace only the two recognized header lines. Keep all other characters,
 // including line endings, blank lines and the original pitch, unchanged.
@@ -36,7 +45,10 @@ export async function onRequestPost({request,env,waitUntil}){
   const offer=state?.offersByProspect?.[body.prospectId]?.find(o=>o.id===body.offerId);
   if(!p || !offer || teamKey(offer.team)!==teamKey(user.team))return json({ok:false,error:'Offer not found for your team.'},{status:403});
   // A number-only correction cannot change the offer's terms or eligibility.
-  if(body.action!=='fix-number' && (offer.rescinded || p.commitTeam || globalThis.NZCFLOfferWindow.locked(state)))return json({ok:false,error:'This offer can no longer be changed.'},{status:409});
+  if(body.action!=='fix-number'){
+    if(globalThis.NZCFLOfferWindow.locked(state))return json({ok:false,error:'Offers are locked.'},{status:409});
+    if(offer.rescinded || p.commitTeam)return json({ok:false,error:'This offer can no longer be changed.'},{status:409});
+  }
   if(offer.text!==body.expectedText)return json({ok:false,error:'This offer changed. Refresh it before trying again.'},{status:409});
   let changes;
   const beforeText=offer.text;
@@ -58,8 +70,16 @@ export async function onRequestPost({request,env,waitUntil}){
   }else if(body.action==='add-pitch'){
     offer.text=globalThis.NZCFLOfferAmendments.addMissingPitch(offer,p,state.recruitingStage,body.pitch);
     offer.pitchCompletedAt=Date.now();
-    offer.promises=(Array.isArray(body.promises)?body.promises:[]).slice(0,3).map(p=>({text:String(p?.text || '').slice(0,5000),title:String(p?.title || '').slice(0,80),category:String(p?.category || '').slice(0,80)}));
+    offer.promises=pitchPromises(body.promises);
     changes=['Added missing pitch with commissioner approval.'];
+  }else if(body.action==='upgrade'){
+    offer.text=globalThis.NZCFLOfferAmendments.upgrade(offer,p,state.recruitingStage,body.pitch);
+    offer.offerType='scholarship';
+    changes=['Offer type: Walk-On → Scholarship'];
+    if(body.pitch?.trim()){
+      offer.promises=pitchPromises(body.promises);
+      changes.push('Added a pitch during the scholarship upgrade.');
+    }
   }else if(body.action==='edit-header'){
     const edit=editOfferHeader(offer.text,body.headerLine);
     if(edit.text===offer.text)return json({ok:false,error:'No header changes to save.'},{status:400});
@@ -67,8 +87,7 @@ export async function onRequestPost({request,env,waitUntil}){
     changes=['Offer header corrected: '+edit.oldHeader+' → '+edit.newHeader];
   } else {
     offer.text=globalThis.NZCFLOfferAmendments.amend(offer.text,body.action,offer.team,p);
-    if(body.action==='upgrade')offer.offerType='scholarship';
-    changes=[body.action==='upgrade'?'Offer type: Walk-On → Scholarship':'Added offer header. Pitch unchanged.'];
+    changes=['Added offer header. Pitch unchanged.'];
   }
   if(!offer.rescinded && !p.commitTeam && globalThis.NZCFLCprRules.scholarshipOffer({text:beforeText})!==globalThis.NZCFLCprRules.scholarshipOffer(offer)){
     const error=globalThis.NZCFLRecruitingLimits.offerError(state,p,offer);
@@ -77,7 +96,7 @@ export async function onRequestPost({request,env,waitUntil}){
   offer.updatedAt=Date.now();
   offer.editHistory=[...(offer.editHistory || []),{
     id:'eh_'+crypto.randomUUID(), editedAt:offer.updatedAt, editor:user.team,
-    changes, ...(body.action==='correct-body'?{beforeText,afterText:offer.text}:{})
+    changes, ...(body.action==='correct-body' || (body.action==='upgrade' && body.pitch?.trim())?{beforeText,afterText:offer.text}:{})
   }];
   const saved=await writeLeagueState(env,state);
   queueLeagueBackup(env,saved,waitUntil,{source:'offer-amendment'});

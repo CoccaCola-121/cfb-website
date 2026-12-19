@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=recap-headers" onerror="this.onerror=null;this.href='/styles.css?v=recap-headers-retry'">
+<link rel="stylesheet" href="/styles.css?v=upgrade-pitch" onerror="this.onerror=null;this.href='/styles.css?v=upgrade-pitch-retry'">
 </head>
 <body>
 
@@ -45,7 +45,7 @@
 <script src="/team-branding.js" onerror="this.onerror=null;this.src='/team-branding.js?retry=1'"></script>
 <script src="/team-status.js" onerror="this.onerror=null;this.src='/team-status.js?retry=1'"></script>
 <script src="/watchlist-scope.js?v=rule-progress" onerror="this.onerror=null;this.src='/watchlist-scope.js?v=rule-progress&retry=1'"></script>
-<script src="/offer-amendments.js" onerror="this.onerror=null;this.src='/offer-amendments.js?retry=1'"></script>
+<script src="/offer-amendments.js?v=upgrade-pitch" onerror="this.onerror=null;this.src='/offer-amendments.js?v=upgrade-pitch&retry=1'"></script>
 <script src="/scholarship-template.js" onerror="this.onerror=null;this.src='/scholarship-template.js?retry=1'"></script>
 <script src="/default-class-2062.js" onerror="this.onerror=null;this.src='/default-class-2062.js?retry=1'"></script>
 <script src="/cpr-rules.js" onerror="this.onerror=null;this.src='/cpr-rules.js?retry=1'"></script>
@@ -1127,7 +1127,7 @@ async function syncLeagueState(renderAfter, options){
     const hadSyncError=!!UI.leagueSyncError;UI.leagueSyncError='';UI.leagueVerified=true;
     UI.strongStorage=data.storage==='d1';
     const changed = mergeLeagueState(data.state);
-    if ((changed || hadSyncError) && renderAfter && !UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit && !UI.playerRename) render();
+    if ((changed || hadSyncError) && renderAfter && !UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit && !UI.pendingUpgrade && !UI.playerRename) render();
     return changed;
   } catch (e) {
     UI.leagueSyncError='The board could not refresh. You may be viewing an older recruiting cycle.';
@@ -2687,6 +2687,7 @@ function requestUnrescind(prospectId,offerId){
 }
 
 async function unrescindOffer(pending){
+  if(offersLocked()){render();return;}
   const {prospectId,offerId,rescindedAt,classKey}=pending;
   UI.submitting=true;
   pending.error='';
@@ -3583,8 +3584,8 @@ async function confirmReset(kind){
 let submitModalLock=null;
 function syncSubmitModalLock(){
   if(!document.body || !document.documentElement)return;
-  const overlay=document.getElementById('rb-rescind-overlay') || document.getElementById('rb-submit-overlay');
-  const dialog=document.getElementById('rb-rescind-dialog') || document.getElementById('rb-submit-dialog');
+  const overlay=document.getElementById('rb-upgrade-overlay') || document.getElementById('rb-rescind-overlay') || document.getElementById('rb-submit-overlay');
+  const dialog=document.getElementById('rb-upgrade-dialog') || document.getElementById('rb-rescind-dialog') || document.getElementById('rb-submit-dialog');
   if(overlay && !submitModalLock){
     submitModalLock={x:window.scrollX || 0,y:window.scrollY || 0,bodyStyle:document.body.style.cssText,htmlOverflow:document.documentElement.style.overflow,focusId:document.activeElement?.id};
     document.body.style.position='fixed';
@@ -5611,7 +5612,7 @@ function createCprPlayer(input){
   DB.threads.push(makeThread(row.name,[id],null));
   return id;
 }
-function renderAfterWatchlist(){if(!UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit && !UI.playerRename)render();}
+function renderAfterWatchlist(){if(!UI.showSubmitModal && !UI.editOfferTarget && !UI.headerEdit && !UI.missingPitchEdit && !UI.pendingUpgrade && !UI.playerRename)render();}
 function recapScope(){
   return JSON.stringify([SESSION?.discordId,teamKey(SESSION?.team),watchlistCycleKey()]);
 }
@@ -6600,36 +6601,65 @@ function renderOfferAmendments(o,p,hideUpgrade){
   if(!NZCFLCprRules.scholarshipOffer(o) && !hideUpgrade)buttons+='<button class="rb-btn rb-btn-gold" data-amend-action="upgrade"'+attrs+'>Upgrade to scholarship</button>';
   return buttons ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">'+buttons+'</div>' : '';
 }
-async function amendOwnOfferConfirmedUpgrade(pid,oid){ return amendOwnOffer(pid,oid,'upgrade',true); }
 async function amendOwnOffer(pid,oid,action,confirmed){
+  if(UI.submitting)return;
   const p=DB.prospects[pid],o=findOfferById(pid,oid);
-  if (!p || !o || UI.submitting) return;
-  if(action==='fix-visit-placement')confirmed=true;
-  if(action==='upgrade' && !confirmed){ UI.pendingUpgrade={prospectId:pid,offerId:oid}; render(); return; }
-  const message='Add an offer header for '+p.name+'? The pitch will stay unchanged.';
-  if(!confirmed && !window.confirm(message))return;
-  UI.submitting=true;
-  const submitButton=document.getElementById('rb-submit-sheet-btn');
-  if(submitButton){submitButton.disabled=true;submitButton.textContent='Posting...';}
-  try {
-    const response=await fetch('/api/offers/amend',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({prospectId:pid,offerId:oid,action,expectedText:o.text})});
-    const data=await response.json().catch(function(){throw Error('The server is temporarily unavailable. Your changes were not confirmed; please retry.');});
-    if(!response.ok || !data.ok)throw Error(data.error || 'Could not update offer.');
+  const upgrade=action==='upgrade';
+  if(upgrade && !confirmed){
+    if(!SESSION?.team || !p || !o || teamKey(o.team)!==teamKey(SESSION.team) || offersLocked() || p.commitTeam || o.rescinded)return;
+    UI.pendingUpgrade={prospectId:pid,offerId:oid,expectedText:o.text,canAddPitch:NZCFLOfferAmendments.canAddUpgradePitch(o),pitch:'',error:''};
+    render();return;
+  }
+  const pending=upgrade?UI.pendingUpgrade:null;
+  if(upgrade && (!pending || pending.prospectId!==pid || pending.offerId!==oid))return;
+  if(!p || !o || (pending && (offersLocked() || p.commitTeam || o.rescinded || o.text!==pending.expectedText))){
+    if(pending){pending.error='This offer changed. Reopen it to review the latest version.';render();}
+    return;
+  }
+  if(!confirmed && action!=='fix-visit-placement' && !window.confirm('Add an offer header for '+p.name+'? The pitch will stay unchanged.'))return;
+  const payload={prospectId:pid,offerId:oid,action,expectedText:o.text};
+  try{
+    if(pending){
+      pending.error='';
+      if(pending.pitch.trim()){
+        NZCFLOfferAmendments.upgrade(o,p,recruitingStage(),pending.pitch);
+        payload.pitch=pending.pitch;
+        payload.promises=extractPromises(pending.pitch);
+      }
+    }
+    UI.submitting=true;
+    if(pending)render();
+    const {response,data}=await offerRequest('/api/offers/amend',{
+      method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(payload)
+    },30000,'The server did not confirm the change. Refresh My Offers to check its status.');
+    if(!response.ok || !data?.ok || !data.state)throw Error(data?.error || 'Could not update offer.');
     mergeLeagueState(data.state);
-    UI.lastSummary={errorText:action==='fix-visit-placement'?'Campus visit moved above the pitch.':action==='upgrade'?'Offer upgraded to scholarship.':'Offer header added.',dismissAt:Date.now()+6000};
-  }catch(e){UI.lastSummary={errorText:e.message};}
-  finally{UI.submitting=false;render();}
+    if(pending)UI.pendingUpgrade=null;
+    UI.lastSummary={message:action==='fix-visit-placement'?'Campus visit moved above the pitch.':upgrade?'Offer upgraded to scholarship.':'Offer header added.',dismissAt:Date.now()+6000};
+  }catch(error){
+    if(pending)pending.error=error.message;
+    else UI.lastSummary={errorText:error.message};
+  }finally{UI.submitting=false;render();}
 }
 
 function renderUpgradeConfirmModal(){
-  const pending=UI.pendingUpgrade || {};
-  const p=DB.prospects[pending.prospectId] || {};
-  return '<div style="position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:65;">' +
-    '<div class="rb-card" style="padding:24px;width:520px;max-width:90vw;border-color:var(--gold);">' +
-    '<div class="rb-h" style="font-size:20px;margin-bottom:8px;">Upgrade to scholarship?</div>' +
-    '<p style="font-size:14px;line-height:1.5;">Convert your walk-on offer for <strong>'+escapeHtml(p.name || 'this recruit')+'</strong> into a scholarship offer?</p>' +
-    '<p style="font-size:13px;color:var(--slate);line-height:1.5;margin-bottom:18px;">This change is recorded in edit history and cannot be downgraded using this action.</p>' +
-    '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;"><button type="button" class="rb-btn" id="rb-cancel-upgrade">Cancel</button><button type="button" class="rb-btn rb-btn-gold" id="rb-confirm-upgrade"'+(UI.submitting?' disabled':'')+'>Yes, upgrade offer</button></div></div></div>';
+  const pending=UI.pendingUpgrade;
+  const p=DB.prospects[pending.prospectId];
+  const locked=offersLocked(),disabled=locked || UI.submitting?' disabled':'';
+  const error=locked?'Offers are locked.':pending.error;
+  return '<div id="rb-upgrade-overlay">' +
+    '<div id="rb-upgrade-dialog" class="rb-card" role="dialog" aria-modal="true" aria-labelledby="rb-upgrade-title" tabindex="-1">' +
+    '<h2 class="rb-h" id="rb-upgrade-title">Upgrade to scholarship?</h2>' +
+    '<p>Upgrade your walk-on offer for <strong>'+escapeHtml(p?.name || 'this recruit')+'</strong> to a scholarship.</p>' +
+    (pending.canAddPitch?
+      '<label for="rb-upgrade-pitch">Scholarship pitch <span>(optional)</span></label>'+
+      '<p id="rb-upgrade-hint">This is your only chance to add a pitch. We’ll keep the header and any visits.</p>'+
+      '<textarea id="rb-upgrade-pitch" class="rb-textarea" rows="6" maxlength="100000" aria-describedby="rb-upgrade-hint" placeholder="Write or paste just the pitch…"'+disabled+'>'+escapeHtml(pending.pitch)+'</textarea>':
+      '<p>Your existing pitch and visits will stay unchanged.</p>')+
+    '<p class="rb-upgrade-note">This upgrade is permanent and will appear in the offer’s edit history.</p>'+
+    (error?'<p role="alert">'+escapeHtml(error)+'</p>':'')+
+    '<div class="rb-upgrade-actions"><button type="button" class="rb-btn" id="rb-cancel-upgrade"'+(UI.submitting?' disabled':'')+'>Cancel</button>'+
+    '<button type="button" class="rb-btn rb-btn-gold" id="rb-confirm-upgrade"'+disabled+'>'+(UI.submitting?'Upgrading…':'Upgrade offer')+'</button></div></div></div>';
 }
 function openHeaderEdit(pid,oid){
   const p=DB.prospects[pid],o=findOfferById(pid,oid);
@@ -6980,6 +7010,7 @@ function renderMassRescindFinalModal(){
 function renderSingleRescindConfirmModal(){
   const pending = UI.pendingSingleRescind || {};
   const restore = pending.restore;
+  const restoreLocked = restore && offersLocked();
   const prospect = DB.prospects[pending.prospectId] || {};
   const offer = (DB.offersByProspect[pending.prospectId] || []).find(function(o){ return o.id === pending.offerId; }) || {};
   return '<div id="rb-rescind-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;z-index:65;">' +
@@ -6990,7 +7021,7 @@ function renderSingleRescindConfirmModal(){
       (pending.error?'<p role="alert" style="color:#ff9189;">'+escapeHtml(pending.error)+'</p>':'')+
       '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">' +
         '<button class="rb-btn" id="rb-cancel-single-rescind" '+(UI.submitting?'disabled':'')+'>Cancel</button>' +
-        '<button class="rb-btn '+(restore?'rb-btn-gold':'rb-btn-danger')+'" id="rb-confirm-single-rescind" '+(UI.submitting?'disabled':'')+'>'+(restore?(UI.submitting?'Restoring…':'Unrescind offer'):'Yes, rescind offer')+'</button>' +
+        '<button class="rb-btn '+(restore?'rb-btn-gold':'rb-btn-danger')+'" id="rb-confirm-single-rescind" '+(UI.submitting || restoreLocked?'disabled':'')+'>'+(restoreLocked?'Offers locked':restore?(UI.submitting?'Restoring…':'Unrescind offer'):'Yes, rescind offer')+'</button>' +
       '</div>' +
     '</div>' +
   '</div>';
@@ -7228,8 +7259,17 @@ function bindEvents(){
   bindFloatingSubmit();
   document.querySelectorAll('[data-amend-action]').forEach(function(button){button.onclick=function(e){e.preventDefault();e.stopPropagation();amendOwnOffer(button.getAttribute('data-amend-prospect'),button.getAttribute('data-amend-offer'),button.getAttribute('data-amend-action'));};});
   document.querySelectorAll('[data-edit-offer-header]').forEach(function(button){button.onclick=function(e){e.preventDefault();e.stopPropagation();openHeaderEdit(button.getAttribute('data-amend-prospect'),button.getAttribute('data-amend-offer'));};});
-  const cancelUpgrade=document.getElementById('rb-cancel-upgrade');if(cancelUpgrade)cancelUpgrade.onclick=function(){UI.pendingUpgrade=null;render();};
-  const confirmUpgrade=document.getElementById('rb-confirm-upgrade');if(confirmUpgrade)confirmUpgrade.onclick=function(){const pending=UI.pendingUpgrade;UI.pendingUpgrade=null;if(pending)amendOwnOfferConfirmedUpgrade(pending.prospectId,pending.offerId);};
+  const upgradePitch=document.getElementById('rb-upgrade-pitch');
+  if(upgradePitch)upgradePitch.oninput=function(){UI.pendingUpgrade.pitch=this.value;};
+  const cancelUpgrade=document.getElementById('rb-cancel-upgrade');
+  if(cancelUpgrade)cancelUpgrade.onclick=function(){if(!UI.submitting){UI.pendingUpgrade=null;render();}};
+  const confirmUpgrade=document.getElementById('rb-confirm-upgrade');
+  if(confirmUpgrade)confirmUpgrade.onclick=function(){
+    const pending=UI.pendingUpgrade;
+    if(!pending || UI.submitting)return;
+    if(upgradePitch)pending.pitch=upgradePitch.value;
+    amendOwnOffer(pending.prospectId,pending.offerId,'upgrade',true);
+  };
   const cancelHeader=document.getElementById('rb-cancel-header-edit');if(cancelHeader)cancelHeader.onclick=function(){UI.headerEdit=null;render();};
   const headerLine=document.getElementById('rb-header-line');if(headerLine)headerLine.oninput=function(){if(UI.headerEdit)UI.headerEdit.line=headerLine.value;};
   const saveHeader=document.getElementById('rb-save-header-edit');if(saveHeader)saveHeader.onclick=()=>saveHeaderEdit();

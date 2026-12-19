@@ -51,6 +51,58 @@ test('upgrade changes only the standalone top offer type and never pitch wording
   assert.equal(A.allowed(expected,text,'Delaware',p),false);
  }
 });
+test('only plain walk-ons accept a new body, with existing visits retained and pitch limits enforced',()=>{
+ const base='Delaware offers DL James Brooks\r\n**Walk-On**';
+ for(const suffix of ['','\r\n\r\nCoach Visit','\r\nCoach Visit (1/10)\r\nCampus Visit (2/17) Week 8 vs. Michigan State']){
+  const offer={text:base+suffix,team:'Delaware'};
+  assert.ok(A.canAddUpgradePitch(offer));
+  const expected=offer.text.replace('Walk-On','Scholarship');
+  assert.equal(A.upgrade(offer,p,'hs','   '),expected);
+  assert.equal(A.upgrade(offer,p,'hs',' My pitch. '),expected+'\r\n\r\nMy pitch.');
+  assert.ok(A.upgrade(offer,p,'hs','Our school offers real playing time.').endsWith('Our school offers real playing time.'));
+  assert.throws(()=>A.upgrade(offer,p,'transfer','word '.repeat(801)),/800 words/);
+  for(const pitch of ['Scholarship\nMy pitch','Delaware offers DL James Brooks\nPitch','Coach Visit','Campus Visit Week 3','School Visit']){
+   assert.throws(()=>A.upgrade(offer,p,'hs',pitch),/pitch only/);
+  }
+ }
+ for(const offer of [{text:base,promises:[{text:'I promise.'}]},{text:base+'\nCoach Visit\nMy pitch.'},{text:base+'\nCampus Visit Week 3\n**Playing Time:**'}]){
+  assert.equal(A.canAddUpgradePitch(offer),false);
+  assert.throws(()=>A.upgrade(offer,p,'hs','Replacement'),/Existing pitches/);
+ }
+});
+test('a plain upgrade saves the pitch, promises and audit together only while eligible',async()=>{
+ const text='Delaware offers #596 James Brooks\nWalk-On\n\nCoach Visit\nCampus Visit Week 8 vs. Michigan State';
+ const offer={id:'o1',team:'Delaware',offerType:'walkon',text,createdAt:1,visits:{coach:true,campus:true,campusLabel:'Week 8 vs. Michigan State'},promises:[]};
+ const state={recruitingStage:'hs',prospects:{r1:{...p,rank:596}},offersByProspect:{r1:[offer]}};
+ const data=new Map([['league:state',state],['discord:user:coach',{discordId:'coach',team:'Delaware'}]]);
+ const env={SESSION_SECRET:'test',AUTH_KV:{get:async key=>structuredClone(data.get(key)||null),put:async(key,value)=>data.set(key,JSON.parse(value))}};
+ const cookie='nzcfl_session='+await signSession(env,{discordId:'coach'});
+ const promises=[{text:'I promise you will start.',title:'Playing Time',category:'playing_time'}];
+ const pitch='Playing Time:\n'+promises[0].text;
+ const run=(extra={})=>onRequestPost({env,waitUntil(){},request:new Request('https://test/api/offers/amend',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({prospectId:'r1',offerId:'o1',action:'upgrade',expectedText:text,pitch,promises,...extra})})});
+ state.offersLocked=true;
+ assert.equal((await run()).status,409);
+ assert.equal((await run({pitch:''})).status,409);
+ state.offersLocked=false;
+ offer.rescinded=true;assert.equal((await run()).status,409);offer.rescinded=false;
+ state.prospects.r1.commitTeam='Delaware';assert.equal((await run()).status,409);state.prospects.r1.commitTeam='';
+ assert.equal((await run({expectedText:'Outdated'})).status,409);
+ assert.equal((await run({pitch:'Coach Visit'})).status,400);
+ assert.equal(data.get('league:state'),state);
+ const res=await run();assert.equal(res.status,200,await res.clone().text());
+ const saved=data.get('league:state').offersByProspect.r1[0];
+ assert.equal(saved.text,text.replace('Walk-On','Scholarship')+'\n\n'+pitch);
+ assert.equal(saved.offerType,'scholarship');assert.equal(saved.createdAt,1);
+ assert.deepEqual(saved.visits,offer.visits);assert.deepEqual(saved.promises,promises);
+ assert.equal(saved.editHistory.length,1);
+ const [entry]=saved.editHistory;
+ assert.equal(entry.editor,'Delaware');assert.equal(entry.editedAt,saved.updatedAt);
+ assert.equal(entry.beforeText,text);assert.equal(entry.afterText,saved.text);
+ assert.match(entry.changes[0],/Walk-On → Scholarship/);assert.match(entry.changes[1],/Added a pitch/);
+ assert.equal((await run()).status,409);
+ assert.equal((await run({expectedText:saved.text,pitch:'Rewrite'})).status,400);
+ assert.deepEqual(data.get('league:state').offersByProspect.r1[0],saved);
+});
 for(const stage of ['hs','cpr','transfer'])test(stage+' amendments preserve history, enforce ownership, and reject downgrade',async()=>{
  const state={recruitingStage:stage,offersLocked:false,prospects:{r1:p},offersByProspect:{r1:[{id:'o1',team:'Delaware',editHistory:[{id:'previous',editedAt:1,editor:'Delaware',changes:['Coach visit added']}],text:'Delaware offers DL James Brooks\n\nWalk-On\n\nMy unchanged pitch.'},{id:'o2',team:'Alabama',text:'Scholarship'}]}};
  const data=new Map([['league:state',state],['discord:user:coach',{discordId:'coach',team:'Delaware'}]]);
@@ -59,6 +111,8 @@ for(const stage of ['hs','cpr','transfer'])test(stage+' amendments preserve hist
  const run=body=>onRequestPost({env,waitUntil(){},request:new Request('https://test/api/offers/amend',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify(body)})});
  assert.equal((await run({prospectId:'r1',offerId:'o2',action:'upgrade',expectedText:'Scholarship'})).status,403);
  const before=structuredClone(state.offersByProspect.r1);
+ assert.equal((await run({prospectId:'r1',offerId:'o1',action:'upgrade',expectedText:before[0].text,pitch:'Replacement'})).status,400);
+ assert.deepEqual(data.get('league:state').offersByProspect.r1,before);
  const response=await run({prospectId:'r1',offerId:'o1',action:'upgrade',expectedText:before[0].text});
  assert.equal(response.status,200);
  const saved=(await response.json()).state;

@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {initializeTransactionalState,readTransactionalState,writeTransactionalState} from '../functions/_lib/transactional-state.js';
 import {onRequestPost as rescind} from '../functions/api/offers/rescind.js';
 import {onRequestPost as restore} from '../functions/api/offers/unrescind.js';
+import {onRequestPost as amend} from '../functions/api/offers/amend.js';
 import {onRequestPut as save} from '../functions/api/league/state.js';
 import {signSession} from '../functions/_lib/auth.js';
 import {classKey} from '../functions/_lib/removed-players.js';
@@ -50,6 +51,9 @@ test('unrescind restores one original offer and is safe to retry',async t=>{
  assert.ok(!offer.rescindedAt && !offer.rescindReason);
  assert.equal(offer.editHistory[0].restoredRescind.at,f.body.rescindedAt);
  assert.equal(offer.editHistory[0].restoredRescind.reason,'Mass rescind');
+ assert.match(offer.editHistory[0].changes[0],/restored after a rescind/);
+ assert.equal(offer.editHistory[0].editor,offer.team);
+ assert.equal(offer.editHistory[0].editedAt,offer.updatedAt);
  assert.deepEqual(state.offersByProspect.r3,f.state.offersByProspect.r3);
  const retry=await (await f.request(restore,f.body)).json();
  assert.deepEqual(retry.state,state);
@@ -91,6 +95,31 @@ test('unrescind rechecks the latest commitment if another write wins the transac
  assert.equal(response.status,409);
  assert.match((await response.json()).error,/committed/);
  assert.equal((await readTransactionalState(f.db)).offersByProspect.r2[0].rescinded,true);
+});
+
+test('a concurrent lock prevents a pitch upgrade and legacy board saves cannot bypass either action',async t=>{
+ const f=await rescindedFixture(t);
+ const initial=await readTransactionalState(f.db);
+ const walkon={id:'o-r3',team:'UCLA',text:'UCLA offers #3 r3\nWalk-On',promises:[]};
+ initial.offersByProspect.r3=[walkon];
+ await writeTransactionalState(f.db,initial,initial);
+ f.db.beforeBatch=async()=>{
+   f.db.beforeBatch=null;
+   const current=await readTransactionalState(f.db);
+   current.offersLocked=true;
+   await writeTransactionalState(f.db,current,current);
+ };
+ const body={action:'upgrade',prospectId:'r3',offerId:walkon.id,expectedText:walkon.text,pitch:'Our pitch.'};
+ assert.equal((await f.request(amend,body)).status,409);
+ const locked=await readTransactionalState(f.db);
+ assert.equal(locked.offersLocked,true);
+ assert.deepEqual(locked.offersByProspect.r3,[walkon]);
+ for(const change of [s=>s.offersByProspect.r2[0].rescinded=false,s=>s.offersByProspect.r3[0].text='Scholarship\nOur pitch.']){
+   const state=structuredClone(locked);change(state);
+   const res=await f.request(save,{state,expectedUpdatedAt:locked.updatedAt},'commissioner');
+   assert.equal(res.status,403);assert.match((await res.json()).error,/locked/);
+ }
+ assert.deepEqual(await readTransactionalState(f.db),locked);
 });
 
 test('mass rescinds skip commitments to any team, preserve their offers, and retry without changes',async t=>{

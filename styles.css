@@ -1104,6 +1104,23 @@ html { scrollbar-gutter: stable; }
 .rb-own-offer-type-row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 .rb-own-offer-type { margin:0; }
 .rb-upgrade-small { font-size:11px; padding:5px 8px; }
+#rb-upgrade-overlay {
+  position:fixed; inset:0; z-index:65; display:grid; place-items:center;
+  background:rgba(0,0,0,.72);
+}
+#rb-upgrade-dialog {
+  box-sizing:border-box; width:min(560px,92vw); max-height:88vh; max-height:88dvh;
+  overflow:auto; overscroll-behavior:contain; border-color:var(--gold);
+  padding:clamp(16px,4vw,24px); font-size:14px; line-height:1.5;
+}
+#rb-upgrade-title { font-size:22px; margin:0; }
+#rb-upgrade-dialog p { margin:8px 0 16px; }
+#rb-upgrade-dialog label { font-weight:700; }
+#rb-upgrade-dialog label span, #rb-upgrade-hint, .rb-upgrade-note { color:var(--slate); font-size:13px; font-weight:400; }
+#rb-upgrade-dialog #rb-upgrade-hint { margin:4px 0 10px; }
+#rb-upgrade-pitch { display:block; resize:vertical; line-height:1.5; box-sizing:border-box; }
+#rb-upgrade-dialog [role="alert"] { color:#ff9189; }
+.rb-upgrade-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 
 .rb-offer-invalid { border-color:var(--alert) !important; }
 .rb-offer-invalid .rb-offer-team-title img { filter:grayscale(1);opacity:.4; }

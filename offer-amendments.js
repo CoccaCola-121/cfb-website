@@ -51,6 +51,37 @@
   function allowed(before,after,team,p){
     return ['header','upgrade'].some(action=>{try{return amend(before,action,team,p)===after;}catch{return false;}});
   }
+  // A quick walk-on can already have visit lines without a pitch. Only
+  // recognize standalone visit metadata; any other text protects the body.
+  function canAddUpgradePitch(offer){
+    const h=header(offer?.text);
+    if(h.type!=='walkon' || h.offerLine>h.typeLine || offer.offerType==='scholarship' || offer.promises?.length)return false;
+    return h.lines.slice(h.end).every(raw=>{
+      const line=clean(raw);
+      if(!line || /^coach\s+visit(?:\s*\(\s*\d+\s*\/\s*10\s*\))?$/i.test(line))return true;
+      const campus=line.match(/^(?:campus|school)\s+visit\b(?:\s*\(\s*\d+\s*\/\s*17\s*\))?(.*)$/i);
+      return !!campus && root.NZCFLVisitRules.normalizeCampusLabel(campus[1]).ok;
+    });
+  }
+  function upgrade(offer,p,stage,pitch=''){
+    if(typeof pitch!=='string')throw Error('Enter the pitch as text.');
+    const text=amend(offer.text,'upgrade',offer.team,p);
+    const body=pitch.trim();
+    if(!body)return text;
+    if(!canAddUpgradePitch(offer))throw Error('Only a plain walk-on can receive a pitch during an upgrade. Existing pitches cannot be edited.');
+    // The generic header parser also matches prose like "Our program offers…".
+    const h=header(body),first=clean(h.lines[h.offerLine] || '').toLowerCase();
+    const duplicateHeader=first && (/#\s*\d+/.test(first) || (p?.name && first.includes(p.name.toLowerCase())));
+    if(h.type || duplicateHeader || /\b(?:coach|campus|school)\s+visit\b/i.test(body)){
+      throw Error('Paste the pitch only. Keep the offer header and visits separate.');
+    }
+    const newline=text.includes('\r\n')?'\r\n':'\n';
+    const result=text.trimEnd()+newline+newline+body;
+    if(result.length>100000)throw Error('The upgraded offer exceeds 100,000 characters.');
+    const error=root.NZCFLTransferRules.pitchLimitError(result,p,stage);
+    if(error)throw Error(error);
+    return result;
+  }
   // Commissioner-approved exception for Montana's accidentally empty HS offer.
   // Existing pitches and all other offers retain their normal editing rules.
   function canAddMissingPitch(offer,p,stage){
@@ -123,5 +154,5 @@
     const h=header(o.text);
     return h.lines.slice(0,h.end).join('\n')+'\n'+body;
   }
-  root.NZCFLOfferAmendments={missingNumberHeader,fixMissingNumber,canCorrectBody,correctBody,header,amend,allowed,canAddMissingPitch,addMissingPitch,insertVisit,visitChanges,readableEditChange,canFixVisitPlacement,fixVisitPlacement};
+  root.NZCFLOfferAmendments={missingNumberHeader,fixMissingNumber,canCorrectBody,correctBody,header,amend,allowed,canAddUpgradePitch,upgrade,canAddMissingPitch,addMissingPitch,insertVisit,visitChanges,readableEditChange,canFixVisitPlacement,fixVisitPlacement};
 })(globalThis);

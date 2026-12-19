@@ -87,6 +87,8 @@ export async function onRequestPut({ request, env, waitUntil }) {
   const scheduleError = globalThis.NZCFLOfferWindow.validate(incoming.offerSchedule);
   if (scheduleError) return json({ok:false,error:scheduleError},{status:400});
   const limits=incoming.recruitingLimits && globalThis.NZCFLRecruitingLimits.tracker(incoming);
+  const locked=previous && globalThis.NZCFLOfferWindow.locked(previous);
+  const capRecoveries=new Map();
   // Older commissioner tabs can submit auto awards without simulating personal
   // caps. Reject the whole batch, while keeping manual and imported commits intact.
   if(limits)for(const [pid,override] of Object.entries(incoming.manualCommitOverrides || {})){
@@ -101,9 +103,22 @@ export async function onRequestPut({ request, env, waitUntil }) {
     for (const offer of (Array.isArray(offers) ? offers : [])) {
       const old = ((previous && previous.offersByProspect || {})[pid] || []).find(item => item.id === offer.id);
       if(!classReset && old && !old.rescinded && offer.rescinded && (previous?.prospects?.[pid]?.commitTeam || prospect?.commitTeam))return json({ok:false,error:'Committed players cannot be rescinded. Refresh your selection.'},{status:409});
+      if(!classReset && locked && old){
+        if(old.text!==offer.text && !globalThis.NZCFLCprRules.scholarshipOffer(old) && globalThis.NZCFLCprRules.scholarshipOffer(offer))return json({ok:false,error:'Offers are locked.'},{status:403});
+        if(old.rescinded && !offer.rescinded){
+          // An early-declaree import can return cap-rescinded scholarships even
+          // while the coach offer window is closed.
+          const team=globalThis.NZCFLAutoCommits.key(old.team);
+          const departures=s=>s.scholarshipCapacity?.earlyDeclarees?.counts?.[team] || 0;
+          if(!capRecoveries.has(team))capRecoveries.set(team,globalThis.NZCFLAutoCommits.scholarshipCapRecovery(previous,team).offers);
+          const recovery=capRecoveries.get(team).find(row=>row.prospectId===pid && row.offerId===old.id);
+          if(!recovery || offer.scholarshipCapHistory?.at(-1)?.batchId!==recovery.batchId ||
+             departures(incoming)<=departures(previous) || old.text!==offer.text)return json({ok:false,error:'Offers are locked.'},{status:403});
+        }
+      }
       const visitError=globalThis.NZCFLVisitRules.error(previous || incoming,offer,old);
       if(visitError)return json({ok:false,error:visitError},{status:400});
-      if (!old && !offer.rescinded && previous && globalThis.NZCFLOfferWindow.locked(previous)) return json({ok:false,error:'Offers are locked.'},{status:403});
+      if (!old && !offer.rescinded && locked) return json({ok:false,error:'Offers are locked.'},{status:403});
       if (!old && !offer.rescinded) {
         const capError = globalThis.NZCFLWalkonLimit.error(incoming, prospect, offer);
         if (capError) return json({ok:false,error:capError},{status:400});
@@ -128,7 +143,7 @@ export async function onRequestPut({ request, env, waitUntil }) {
     const old = (previous && previous.unmatched || []).find(old => old.id === item.id);
     const visitError=globalThis.NZCFLVisitRules.error(previous || incoming,item,old);
     if(visitError)return json({ok:false,error:visitError},{status:400});
-    if (!old && previous && globalThis.NZCFLOfferWindow.locked(previous)) return json({ok:false,error:'Offers are locked.'},{status:403});
+    if (!old && locked) return json({ok:false,error:'Offers are locked.'},{status:403});
     if (old && old.offerText === item.offerText) continue;
     const error = globalThis.NZCFLTransferRules.pitchLimitError(item.offerText, null, incoming.recruitingStage);
     if (error) return json({ ok: false, error }, { status: 400 });

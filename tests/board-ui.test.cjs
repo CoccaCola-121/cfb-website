@@ -15,7 +15,7 @@ const source = script.slice(0, boot) + `
     loadWatchlist, toggleWatchlist, requestWatchlistBulk, confirmWatchlistBulk, syncWatchlistScope, watchlistCycleKey, renderWatchlistFlag, setWatchlistAuto, loadCprMetadata, renderMyCommits, renderCoachHistory, loadCoachHistory, openPlayerRename, renderPlayerRename, savePlayerRename,
     mobileRecruitName, renderRecruitName, renderMyOffers, renderCommitsForTeam, renderTeamOffers, renderConditionalRescinds, renderRecruitValues, teamBorderColor, bindEvents, applyDefaultClassData, releaseWave1, releaseWave2,
     openHeaderEdit, renderHeaderEditModal, saveHeaderEdit, syncHSVisitDraft, renderEditOfferModal, saveOfferEdit, currentHSPitches, findHSPitchPlayer, renderHSPitchEditor, renderHSPitchBuilder, buildHSPitchDraft, applyHSVisits, hsBuilderVisits, parseOfferSheet, bindHSPitches, fitHSPitchOptions,
-    refreshRankings, readBootLeague, setBootProgress, waitForBoot, setSession(value){ SESSION = value; } };
+    amendOwnOffer, requestUnrescind, confirmSingleRescind, refreshRankings, readBootLeague, setBootProgress, waitForBoot, setSession(value){ SESSION = value; } };
 })();`;
 
 function element(attributes = {}) {
@@ -2211,7 +2211,7 @@ test('own offer types have filters and compact upgrade while player pages retain
  const html=app.renderMyOffers();
  assert.match(html,/data-own-type-kind="offers"/);
  assert.match(html,/data-own-offer-type="walkon"/);
- assert.match(html,/rb-own-offer-type">Walk-On/);
+ assert.match(html,/class="rb-tag rb-own-offer-type\b[^"]*"[^>]*>Walk-On/);
  assert.match(html,/>Upgrade<\/button>/);
  assert.doesNotMatch(html,/>Upgrade to scholarship<\/button>/);
  app.UI.prospectId=p.id;
@@ -2224,6 +2224,34 @@ test('own offer types have filters and compact upgrade while player pages retain
  assert.match(app.renderCommitsForTeam('Michigan State','My commits'),/data-own-offer-type="scholarship"/);
 });
 
+
+test('only plain walk-ons get an optional pitch and locking an open dialog blocks both upgrades and restorations',async()=>{
+ const {app,context,elements}=harness();
+ app.setReady();app.UI.view='myoffers';app.DB.recruitingStage='hs';app.DB.offersLocked=false;
+ const o={id:'walk',team:'Michigan State',text:'Michigan State offers #702 Morgan Baker\nWalk-On\n\nCoach Visit'};
+ app.DB.prospects.r2.rank=702;app.DB.offersByProspect.r2=[o];
+ const html=()=>elements['rb-app'].innerHTML;
+ let calls=0;context.fetch=url=>{if(url.startsWith('/api/offers/'))calls++;throw Error('Offline');};
+ await app.amendOwnOffer('r2','walk','upgrade');
+ assert.match(html(),/textarea id="rb-upgrade-pitch"/);
+ app.UI.pendingUpgrade.pitch='One <two> & three';
+ app.DB.offersLocked=true;app.render();
+ assert.match(html(),/id="rb-confirm-upgrade" disabled/);
+ assert.match(html(),/One &lt;two&gt; &amp; three/);
+ await app.amendOwnOffer('r2','walk','upgrade',true);
+ assert.equal(calls,0);
+ app.UI.pendingUpgrade=null;app.DB.offersLocked=false;
+ o.text+='\nThere is already a pitch.';
+ await app.amendOwnOffer('r2','walk','upgrade');
+ assert.doesNotMatch(html(),/textarea id="rb-upgrade-pitch"/);
+ assert.match(html(),/existing pitch and visits will stay unchanged/);
+ app.UI.pendingUpgrade=null;o.rescinded=true;o.rescindedAt=1;
+ app.requestUnrescind('r2','walk');
+ assert.match(html(),/Unrescind offer/);
+ app.DB.offersLocked=true;app.render();
+ assert.match(html(),/id="rb-confirm-single-rescind" disabled>Offers locked/);
+ await app.confirmSingleRescind();assert.equal(calls,0);
+});
 
 test('watchlist column paste validates ranks and renders in rank order',()=>{
  const {app}=harness();app.UI.watchlistLoaded=true;app.UI.watchlistIds=['r3','r1','r2'];
