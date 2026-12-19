@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../offer-window.js';
-import {onRequestPut} from '../functions/api/league/state.js';
+import {saveBoard} from './helpers/league-save.mjs';
 const {locked,toUTC,localTime,validate} = globalThis.NZCFLOfferWindow;
 test('scheduled close honors boundaries and legacy opening dates cannot unlock offers', () => {
   const state = {offersLocked:true,offerSchedule:{opensAt:'2026-09-15T15:00:00Z',closesAt:'2026-09-16T15:00:00Z'}};
@@ -22,11 +22,12 @@ test('timezone conversion includes DST and rejects nonexistent or repeated times
   assert.throws(()=>toUTC('2026-11-01T01:30','America/Chicago'),/occurs twice/);
 });
 test('server checks saved schedule even when stale client says offers are open', async () => {
-  let writes=0;
-  const previous={recruitingStage:'hs',offersLocked:false,offerSchedule:{closesAt:'2020-01-01T00:00:00Z'},offersByProspect:{}};
-  const env={AUTH_KV:{get:async()=>previous,put:async()=>{writes++;}}};
-  const incoming={...previous,offerSchedule:null,offersByProspect:{r1:[{id:'new',text:'Hello'}]}};
-  const response=await onRequestPut({env,request:new Request('https://test/api/league/state',{method:'PUT',body:JSON.stringify({state:incoming})})});
+  const previous={recruitingStage:'hs',offersLocked:false,offerSchedule:{closesAt:'2020-01-01T00:00:00Z'},
+    prospects:{r1:{id:'r1',rank:1,name:'John Smith'}},offersByProspect:{}};
+  const incoming={...previous,offerSchedule:null,offersByProspect:{r1:[{id:'new',team:'Michigan State',text:'Scholarship'}]}};
+  // A moderator can change settings, so the saved lock is the only reason to reject this write.
+  const {response,writes}=await saveBoard(previous,incoming,'moderator');
   assert.equal(response.status,403);
-  assert.equal(writes,0);
+  assert.match((await response.json()).error,/Offers are locked/);
+  assert.equal(writes.length,0);
 });

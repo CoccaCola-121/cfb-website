@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTransferLines } from '../transfer-import.mjs';
 import '../transfer-rules.js';
-import { onRequestPut } from '../functions/api/league/state.js';
+import { saveBoard } from './helpers/league-save.mjs';
 const { pitchWordCount, pitchLimitError } = globalThis.NZCFLTransferRules;
 const lines = [
   ['C.J. Lawson WR UAB 57/78 SR 1 year left- Two 10+ win seasons','bold'],
@@ -51,24 +51,25 @@ test('800-word boundary excludes only an actual standalone offer header', () => 
 });
 
 test('server rejects an oversized new transfer pitch without writing league data', async () => {
-  let writes = 0;
-  const env = {AUTH_KV:{get:async()=>null,put:async()=>{writes++;}}};
-  const state = {recruitingStage:'transfer', prospects:{r1:{name:'John Smith',transferFrom:'UAB'}},offersByProspect:{r1:[{id:'o1',text:'word '.repeat(801)}]}};
-  const response = await onRequestPut({env, request: new Request('https://example.test/api/league/state',{method:'PUT',body:JSON.stringify({state})})});
+  const old = {recruitingStage:'transfer',prospects:{r1:{id:'r1',name:'John Smith',transferFrom:'UAB'}},offersByProspect:{}};
+  const state = {...old,offersByProspect:{r1:[{id:'o1',team:'Michigan State',text:'word '.repeat(801)}]}};
+  const {response,writes} = await saveBoard(old,state);
   assert.equal(response.status,400);
-  assert.equal(writes,0);
+  assert.equal(writes.length,0);
   assert.match((await response.json()).error,/801 words/);
 });
 
 test('server accepts exactly 800 words plus header and unchanged historical pitches', async () => {
-  const old = {recruitingStage:'transfer', prospects:{r1:{name:'John Smith',rank:1}},offersByProspect:{r1:[{id:'old',text:'word '.repeat(900)}]}};
-  let stored;
-  const env = {AUTH_KV:{get:async()=>old,put:async(key,value)=>{if(key === 'league:state') stored=JSON.parse(value);}}};
+  const old = {recruitingStage:'transfer', prospects:{r1:{id:'r1',name:'John Smith',rank:1}},offersByProspect:{r1:[{id:'old',team:'UCLA',text:'word '.repeat(900)}]}};
   const incoming = structuredClone(old);
-  incoming.offersByProspect.r1.push({id:'new',text:'Michigan State offers John Smith\n'+'word '.repeat(800)});
-  const response = await onRequestPut({env, request:new Request('https://example.test/api/league/state',{method:'PUT',body:JSON.stringify({state:incoming})}),waitUntil(){}});
-  assert.equal(response.status,200);
-  assert.equal(stored.offersByProspect.r1.length,2);
+  incoming.offersByProspect.r1.push({id:'new',team:'Michigan State',text:'Michigan State offers John Smith\n'+'word '.repeat(800)});
+  const {response,writes} = await saveBoard(old,incoming);
+  assert.equal(response.status,200,await response.text());
+  assert.equal(writes.length,1);
+  const saved=writes[0].offersByProspect.r1;
+  assert.equal(saved.length,2);
+  assert.deepEqual(saved[0],old.offersByProspect.r1[0]);
+  assert.equal(saved[1].text,incoming.offersByProspect.r1[1].text);
 });
 
 
@@ -131,19 +132,21 @@ test('a standalone Scholarship line is part of a valid offer header only', () =>
 
 test('CPR pitch limit applies per-position leaders on the server even if incoming mode is wrong', async () => {
   const row={rank:1,name:'Top QB',position:'QB',overall:40,potential:60};
-  const state={recruitingStage:'cpr',fullRoster:[row],prospects:{r1:{...row,id:'r1',offerMode:'values'}},offersByProspect:{r1:[{id:'o1',text:'word '.repeat(801)}]}};
-  let writes=0;
-  const env={AUTH_KV:{get:async()=>null,put:async()=>{writes++;}}};
-  const response=await onRequestPut({env,request:new Request('https://test/api/league/state',{method:'PUT',body:JSON.stringify({state})})});
+  const old={recruitingStage:'cpr',fullRoster:[row],prospects:{r1:{...row,id:'r1',offerMode:'values'}},offersByProspect:{}};
+  const state={...old,offersByProspect:{r1:[{id:'o1',team:'Michigan State',text:'word '.repeat(801)}]}};
+  const {response,writes}=await saveBoard(old,state);
   assert.equal(response.status,400);
   assert.match((await response.json()).error,/801 words/);
-  assert.equal(writes,0);
+  assert.equal(writes.length,0);
 });
 test('CPR rejects player threads that do not match the CSV', async () => {
-  const state={recruitingStage:'cpr',fullRoster:[{rank:1,name:'Low Safety',position:'S',overall:29,potential:45}],prospects:{r1:{name:'Low Safety',position:'S',overall:30,potential:45}}};
-  const env={AUTH_KV:{get:async()=>null,put:async()=>{throw Error('Must not write');}}};
-  const response=await onRequestPut({env,request:new Request('https://test/api/league/state',{method:'PUT',body:JSON.stringify({state})})});
+  const row={rank:1,name:'Low Safety',position:'S',overall:29,potential:45};
+  const old={recruitingStage:'cpr',fullRoster:[row],prospects:{},offersByProspect:{}};
+  const state={...old,prospects:{r1:{...row,id:'r1',overall:30}}};
+  const {response,writes}=await saveBoard(old,state,'moderator');
   assert.equal(response.status,400);
+  assert.match((await response.json()).error,/No free agent in the uploaded CSV/);
+  assert.equal(writes.length,0);
 });
 
 test('CPR header matching uses whole names and optional position to resolve ambiguity', async () => {

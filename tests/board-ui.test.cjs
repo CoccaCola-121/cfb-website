@@ -1081,13 +1081,25 @@ test('stage controls and public offer filtering match each recruiting stage', ()
     assert.equal(fields.includes('test-stars'),stage === 'hs');
     assert.equal(fields.includes('test-rank-value'),false);
     assert.equal(app.renderVisitLedger() === '',stage !== 'hs');
-    app.DB.offersByProspect = {r1:[{team:'Michigan State'}],r2:[{team:'Michigan State',rescinded:true},{team:'Alabama'}]};
+    app.DB.offersByProspect = {
+      r1:[{team:'Michigan State',text:'Scholarship'}],
+      r2:[{team:'Michigan State',text:'Scholarship',rescinded:true},{team:'Alabama',text:'Scholarship'}]
+    };
     app.UI.boardOfferFilter = 'offered';
-    assert.deepEqual(Array.from(app.visibleBoardProspectIds(app.DB.threads[0])),['r1','r2']);
+    const visible=()=>Array.from(app.visibleBoardProspectIds(app.DB.threads[0]));
+    assert.deepEqual(visible(),['r1','r2'],stage);
+    app.UI.boardOfferFilter='unoffered';
+    assert.deepEqual(visible(),[],stage);
+    app.UI.boardOfferFilter='offered';
+    app.DB.offersByProspect.r2[1].rescinded=true;
+    if(stage==='transfer')app.DB.offersByProspect.r2.push({team:'UCLA',text:'Walk-On'});
+    assert.deepEqual(visible(),['r1'],stage);
     app.UI.boardOfferFilter = 'unoffered';
-    assert.deepEqual(Array.from(app.visibleBoardProspectIds(app.DB.threads[0])),[]);
+    assert.deepEqual(visible(),['r2'],stage);
     app.UI.boardCommitFilter = 'committed';
-    assert.equal(app.visibleBoardProspectIds(app.DB.threads[0]).length,0);
+    assert.deepEqual(visible(),[],stage);
+    app.UI.boardOfferFilter='offered';
+    assert.deepEqual(visible(),['r1'],stage);
   }
 });
 
@@ -1646,7 +1658,8 @@ test('only CPR true freshmen with four years left show High School with the leag
 test('moderators can use routine Settings but cannot switch stages or approve resets',async()=>{
  const {app}=harness();app.setSession({team:'Michigan State',accessLevel:'moderator',discordId:'mod'});app.DB.recruitingStage='cpr';
  const html=app.renderClassSetup();
- for(const id of ['rb-offers-lock-toggle','rb-schedule-closesAt-month','rb-apply-commit-override','rb-clear-commit-override','rb-bucks-update','rb-export-promise-archive','rb-capacity-read','rb-scholarship-refresh','rb-branding-file','rb-save-settings']) assert.ok(html.includes('id="'+id+'"'),id);
+ for(const id of ['rb-offers-lock-toggle','rb-apply-commit-override','rb-clear-commit-override','rb-bucks-update','rb-export-promise-archive','rb-capacity-read','rb-scholarship-refresh','rb-branding-file','rb-save-settings']) assert.ok(html.includes('id="'+id+'"'),id);
+ assert.doesNotMatch(html,/id="rb-schedule-closesAt-/);
  assert.ok(!html.includes('data-reset-request='));assert.match(html,/data-recruiting-stage="hs" disabled/);
  app.setRecruitingStage('transfer');assert.equal(app.DB.recruitingStage,'cpr');
  app.requestReset('offers');app.DB.offersByProspect={r1:[{id:'existing'}]};await app.approveDangerReset();assert.equal(app.DB.offersByProspect.r1.length,1);
@@ -1944,9 +1957,16 @@ test('starred promises override casual promise wording in the same paragraph, in
   assert.equal(app.extractPromises(text+'\n\nI promise we will keep our coach.').length,2);
 });
 
+// Skip retry delays, but let resolved fetch promises settle and cancel their
+// timeout before the next timer fires, just as they would in the browser.
+function useFastTimers(context){
+  context.setTimeout=fn=>setTimeout(fn,0);
+  context.clearTimeout=clearTimeout;
+}
+
 test('CPR board reads recover from temporary HTML responses without writing', async () => {
   const {app,context}=harness();
-  context.setTimeout=fn=>{fn();return 0;};
+  useFastTimers(context);
   let requests=0;
   context.fetch=async (url,options)=>{
     assert.equal(options.method,undefined);
@@ -2027,8 +2047,10 @@ test('quick walk-on offers use the exact format and only existing eligible CPR t
   app.UI.prospectId='r2';
   assert.match(app.renderProspectDetail(),/data-quick-walkon="r2"/);
   assert.equal(app.renderQuickWalkon(app.DB.prospects.r1),'');
-  app.DB.offersByProspect.r2=[{team:'Alabama',offerType:'scholarship'}];
+  app.DB.offersByProspect.r2=[{team:'Alabama',text:'Alabama offers K K. J. Thompson\n\nScholarship'}];
   assert.equal(app.canQuickOfferWalkon(p),false);
+  app.DB.offersByProspect.r2[0].rescinded=true;
+  assert.equal(app.canQuickOfferWalkon(p),true);
   app.DB.offersByProspect.r2=[];
   p.commitTeam='Alabama'; assert.equal(app.canQuickOfferWalkon(p),false); p.commitTeam='';
   app.requestQuickWalkon('r2');
@@ -2148,7 +2170,7 @@ test('submitting applies fresh server state and retries version conflicts withou
  app.releaseSingleStageBoard();app.DB.offersLocked=false;
  elements['rb-submit-error']=element();
  context.window.location.protocol='https:';
- context.setTimeout=fn=>{fn();return 1;};
+ useFastTimers(context);
  let remote=JSON.parse(JSON.stringify(app.leagueStatePayload())); remote.updatedAt=1;
  remote.offersByProspect.r1=[{id:'other',team:'Alabama',text:'Scholarship'}];
  let writes=0;
@@ -2188,7 +2210,7 @@ test('a lost save response is recovered using the same offer ID without posting 
  app.loadClassData('Name,Pos,Team,Ovr,Pot\nTop S,S,FA,40,60\nLow S,S,FA,29,45');
  app.releaseSingleStageBoard();app.DB.offersLocked=false;
  elements['rb-submit-error']=element();context.window.location.protocol='https:';
- context.setTimeout=fn=>{fn();return 1;};
+ useFastTimers(context);
  let remote=JSON.parse(JSON.stringify(app.leagueStatePayload()));remote.updatedAt=1;
  let writes=0;
  context.fetch=async (url,opts)=>{
@@ -2198,7 +2220,39 @@ test('a lost save response is recovered using the same offer ID without posting 
  };
  await app.submitCprOffer('Michigan State offers S Low S\n\nWalk-On');
  assert.equal(writes,1);assert.equal(app.DB.offersByProspect.r2.length,1);
+ assert.equal(app.DB.offersByProspect.r2[0].id,remote.offersByProspect.r2[0].id);
  assert.equal(app.UI.lastSummary.matched,1);
+});
+
+test('CPR submission retries an interrupted confirmation with the same request ID and stops on a locked response',async()=>{
+ const {app,context,elements}=harness();
+ app.DB.recruitingStage='cpr';app.DB.offersLocked=false;app.UI.strongStorage=true;
+ context.window.location.protocol='https:';context.crypto=require('node:crypto').webcrypto;
+ useFastTimers(context);
+ elements['rb-submit-error']=element();
+ const text='Michigan State offers WR Morgan Baker\n\nScholarship';
+ const requests=[];
+ context.fetch=async(url,options)=>{
+   if(url!=='/api/offers/submit')throw Error('Unexpected URL');
+   const body=JSON.parse(options.body);
+   requests.push(body);
+   if(body.prospectId==='r3')return {ok:false,status:403,json:async()=>({ok:false,error:'Offers are locked.'})};
+   if(requests.length===1)return {ok:true,status:200,json:async()=>{throw TypeError('Connection interrupted');}};
+   const offer={id:'o_'+body.requestId,team:'Michigan State',text:body.text};
+   return {ok:true,status:200,json:async()=>({ok:true,offer,prospect:app.DB.prospects.r2})};
+ };
+ app.UI.submitTargetId='r2';
+ await app.submitCprOffer(text);
+ assert.equal(requests.length,2);
+ assert.ok(requests[0].requestId);assert.deepEqual(requests[1],requests[0]);
+ assert.equal(app.DB.offersByProspect.r2.length,1);
+ assert.equal(app.DB.offersByProspect.r2[0].id,'o_'+requests[0].requestId);
+ assert.equal(app.UI.lastSummary.matched,1);
+ app.UI.submitTargetId='r3';
+ await app.submitCprOffer('Michigan State offers RB Casey Cole\n\nScholarship');
+ assert.equal(requests.length,3);
+ assert.match(elements['rb-submit-error'].textContent,/locked/);
+ assert.equal(app.DB.offersByProspect.r3?.length || 0,0);
 });
 
 

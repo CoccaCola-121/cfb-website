@@ -3253,9 +3253,18 @@ async function submitCompactCpr(rawText,quickId,quickType){
       try{
         const result=await offerRequest('/api/offers/submit',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
         const response=result.response;data=result.data;
-        if(!response.ok || !data.ok){const error=Error(data.error || 'Could not save offer.');error.retryable=response.status>=500 || response.status===429;throw error;}
+        if(!response.ok || data?.ok===false){
+          const error=Error(data?.error || 'Could not save offer.');
+          error.retryable=response.status>=500 || response.status===429;
+          throw error;
+        }
+        if(!data?.ok || !data.offer?.id || !data.prospect?.id)throw Error('The server did not confirm the offer. Check My Offers before retrying.');
         break;
-      }catch(error){if(error.retryable===false || error.retryable==null && error.message && !/fetch|network|json|token/i.test(error.message) || attempt===2)throw error;await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));}
+      }catch(error){
+        // The same request ID safely recovers a saved offer if the response was interrupted.
+        if(error.retryable===false || attempt===2)throw error;
+        await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+      }
     }
     const p=data.prospect;DB.prospects[p.id]=p;
     const offers=DB.offersByProspect[p.id] || [];DB.offersByProspect[p.id]=[...offers.filter(o=>o.id!==data.offer.id),data.offer];
