@@ -128,8 +128,9 @@ test('empty recap distinguishes a new class from a quiet period and only links t
   app.render();
   assert.match(elements['rb-app'].innerHTML,/No commitments yet/);
   assert.equal(elements['rb-app'].innerHTML.match(/class="rb-recap-hero"/g).length,3);
+  assert.equal(elements['rb-app'].innerHTML.match(/class="rb-recap-art" aria-hidden="true"/g).length,3);
   assert.equal(elements['rb-app'].innerHTML.match(/class="rb-recap-symbol"/g).length,3);
-  assert.match(elements['rb-app'].innerHTML,/class="rb-recap-rankings" href="https:\/\/docs.google.com\/spreadsheets\/[^"]+#gid=823322821" target="_blank"/);
+  assert.match(elements['rb-app'].innerHTML,/class="rb-recap-rankings" href="https:\/\/docs.google.com\/spreadsheets\/[^"]+#gid=823322821" target="_blank"[^>]*><span id="rb-recap-rank" data-team="michigan state">247 Rankings<\/span>/);
   assert.doesNotMatch(elements['rb-app'].innerHTML,/data-recap="commits"/);
   app.DB.prospects.r2.commitTeam='Michigan State';
   baseline.commits.r2='michigan state';
@@ -472,6 +473,30 @@ test('boot progress follows decoded league bytes and never reverses on a late re
   assert.equal(bar.firstElementChild.style.width, '100%');
   assert.equal(elements['rb-boot-message'].textContent, 'Ready');
   assert.deepEqual(await app.readBootLeague(Response.json(data)), data);
+});
+
+test('the recap alone loads the team’s 247 rank and shares cached ranks with My Commits', async () => {
+  for(const [entry,label] of [[{rank:9},'#9 on 247'],[{rank:91,tied:true},'T-91 on 247'],[null,'247 Rankings']]){
+    const {app,context,elements}=harness();
+    context.window.location.protocol='https:';
+    let loads=0;
+    context.fetch=async url=>{
+      assert.equal(url,'/api/rankings');
+      loads++;
+      return {ok:true,json:async()=>({ok:true,teams:{'michigan state':entry,ucla:{rank:1}}})};
+    };
+    await app.refreshRankings();
+    assert.equal(loads,0);
+    const recap=elements['rb-recap-rank']={dataset:{team:'michigan state'}};
+    await app.refreshRankings();
+    assert.equal(recap.textContent,label);
+    delete elements['rb-recap-rank'];
+    elements['rb-ranking-status']=element();
+    const own=elements['rb-commit-rank']={dataset:{team:'michigan state'}};
+    app.bindEvents();
+    assert.equal(own.textContent,entry?label.split(' ')[0]:'');
+    assert.equal(loads,1);
+  }
 });
 
 test('247 shows the current school rank on My Commits and leaves past cycles alone', async () => {

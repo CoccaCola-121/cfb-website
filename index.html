@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=recap-list" onerror="this.onerror=null;this.href='/styles.css?v=recap-list-retry'">
+<link rel="stylesheet" href="/styles.css?v=recap-art" onerror="this.onerror=null;this.href='/styles.css?v=recap-art-retry'">
 </head>
 <body>
 
@@ -59,7 +59,7 @@
 <script src="/visit-rules.js" onerror="this.onerror=null;this.src='/visit-rules.js?retry=1'"></script>
 <script src="/hs-pitch-library.js" onerror="this.onerror=null;this.src='/hs-pitch-library.js?retry=1'"></script>
 <script src="/archive-season.js" onerror="this.onerror=null;this.src='/archive-season.js?retry=1'"></script>
-<script src="/coach-recap.js?v=recap-list" onerror="this.onerror=null;this.src='/coach-recap.js?v=recap-list&retry=1'"></script>
+<script src="/coach-recap.js?v=recap-art" onerror="this.onerror=null;this.src='/coach-recap.js?v=recap-art&retry=1'"></script>
 <script src="/pitch-checker.js" onerror="this.onerror=null;this.src='/pitch-checker.js?retry=1'"></script>
 <script>
 (function(){
@@ -5233,9 +5233,15 @@ function rankLabel(entry){
 }
 
 function displayRankings(){
+  const {teams, stale} = rankings247;
+  const recapRank = document.getElementById('rb-recap-rank');
+  if (recapRank) {
+    const entry = teams?.[recapRank.dataset.team];
+    recapRank.textContent = entry ? rankLabel(entry)+' on 247' : '247 Rankings';
+    recapRank.title = (entry && stale ? 'Cached 247 rankings' : '247 Rankings')+' (opens in a new tab)';
+  }
   const status = document.getElementById('rb-ranking-status');
   if (!status) return;
-  const {teams, stale} = rankings247;
   const own = document.getElementById('rb-commit-rank');
   const row = own && teams?.[own.dataset.team];
   if (own) own.textContent = row ? rankLabel(row) : '';
@@ -5255,8 +5261,8 @@ function displayRankings(){
 }
 
 async function refreshRankings(){
-  if (!document.getElementById('rb-ranking-status') || !apiAvailable() ||
-      rankings247.loading || Date.now() < rankings247.nextCheck) return;
+  if (!document.getElementById('rb-ranking-status') && !document.getElementById('rb-recap-rank')) return;
+  if (!apiAvailable() || rankings247.loading || Date.now() < rankings247.nextCheck) return;
   rankings247.loading = true;
   try {
     const {response,data} = await offerRequest('/api/rankings', {}, 12000, '247 rankings unavailable');
@@ -5272,14 +5278,14 @@ async function refreshRankings(){
   }
 }
 
-function rankingsAnchor(className, rank=''){
-  return '<a class="'+className+'" href="https://docs.google.com/spreadsheets/d/1PtllMf9W9eSQNKfzAP1N8ybNlDy4oT9oYjHIeRKdCTM/edit?gid=823322821#gid=823322821" target="_blank" rel="noopener noreferrer" title="247 Rankings (opens in a new tab)">'+rank+
-    '247 Rankings<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a>';
+function rankingsAnchor(className, label){
+  return '<a class="'+className+'" href="https://docs.google.com/spreadsheets/d/1PtllMf9W9eSQNKfzAP1N8ybNlDy4oT9oYjHIeRKdCTM/edit?gid=823322821#gid=823322821" target="_blank" rel="noopener noreferrer" title="247 Rankings (opens in a new tab)">'+label+
+    '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a>';
 }
 
 function renderRankingsLink(team){
   const rank = team ? '<strong id="rb-commit-rank" data-team="'+escapeHtml(teamKey(team))+'"></strong>' : '';
-  return '<div class="rb-page-actions rb-ranking-actions"><span role="status" id="rb-ranking-status"></span>'+rankingsAnchor('rb-btn rb-rankings-link',rank)+'</div>';
+  return '<div class="rb-page-actions rb-ranking-actions"><span role="status" id="rb-ranking-status"></span>'+rankingsAnchor('rb-btn rb-rankings-link',rank+'247 Rankings')+'</div>';
 }
 
 function renderCommitsForTeam(team, title){
@@ -5667,7 +5673,8 @@ function renderCoachRecap({offersOnly=false,resultsOnly=false}={}){
   if(!SESSION?.team || !recap || recap.scope!==recapScope())return '';
   const error=recap.errorView===UI.view?recap.error:'';
   if(!recap.version)return error?'<div class="rb-recap-error" role="alert">'+escapeHtml(error)+' <button class="rb-btn" data-recap="retry">Retry</button></div>':'';
-  return NZCFLCoachRecap.render({state:DB,team:SESSION.team,watchlist:UI.watchlistIds,watchReady:UI.watchlistLoaded,watchError:UI.watchlistError,rankingsLink:rankingsAnchor('rb-recap-rankings'),
+  const rankingsLink=rankingsAnchor('rb-recap-rankings','<span id="rb-recap-rank" data-team="'+escapeHtml(teamKey(SESSION.team))+'">247 Rankings</span>');
+  return NZCFLCoachRecap.render({state:DB,team:SESSION.team,watchlist:UI.watchlistIds,watchReady:UI.watchlistLoaded,watchError:UI.watchlistError,rankingsLink,
     recap:{...recap,error,collapsed:watchOnly?recap.watchCollapsed:recap.collapsed},watchOnly,offersOnly,resultsOnly,escape:escapeHtml,brand:getTeamBranding});
 }
 // Keep the search fields and the rest of the board mounted when changing results.

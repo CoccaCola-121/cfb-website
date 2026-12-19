@@ -148,6 +148,29 @@
   const star='<svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="m18 3 4.5 9.6L33 14l-7.7 7.4L27.2 32 18 27l-9.2 5 1.9-10.6L3 14l10.5-1.4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
   const football='<svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-38 18 18)"><path d="M2 18Q7 8 18 8T34 18Q29 28 18 28T2 18Z"/><path d="M9 11v14m18-14v14M13 18h10m-8-2v4m3-4v4m3-4v4"/></g></svg>';
   const emptyIcons={wins:football,watch:flag,stars:star};
+  // Decorative helmet, sideline flag and varsity star share the header's team tint.
+  const headerArt={
+    wins:`<g transform="rotate(-7 106 54)">
+      <path d="M52 64C39 28 66 6 95 6C120 6 139 22 143 43L122 44Q114 44 115 51L120 78L105 86L89 72L58 70Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M77 9Q114 2 130 40L137 40Q125 5 88 7Z" fill="currentColor" stroke="none"/>
+      <path d="M54 59Q66 66 84 65L101 79M63 42L69 36M70 45L76 39" stroke-width="2"/>
+      <circle cx="101" cy="55" r="6"/>
+      <path d="M134 45L142 63L111 69L117 81L150 89Q156 90 157 84L161 67Q162 62 157 62L142 63M120 72L158 77M140 65L137 85M108 68L104 68" stroke-width="3.5"/>
+      <path d="M117 81L128 94L144 95L151 89M108 76L128 94" stroke-width="2.5"/>
+    </g>`,
+    watch:`<g transform="skewX(-13)">
+      <path d="M88 112V13" stroke-width="5"/>
+      <circle cx="88" cy="11" r="3.5" fill="currentColor"/>
+      <path d="M89 19C114 0 133 39 170 18L157 43L170 65C133 86 114 47 89 66Z" fill="currentColor" fill-opacity=".23"/>
+      <path d="M89 27C112 11 133 45 164 29M89 58C112 42 133 76 164 59" stroke-width="2"/>
+      <path d="M115 16Q136 23 125 46Q120 56 132 66L119 61Q112 53 119 42Q126 29 115 16Z" fill="currentColor" stroke="none" opacity=".8"/>
+    </g>`,
+    stars:`<g transform="translate(116 53) skewX(-10)">
+      <path d="M-115 -14H-51L-42 -6H-85ZM-100 0H-36L-27 8H-69ZM-84 14H-29L-31 22H-57Z" stroke="none" fill="currentColor"/>
+      <path d="M0 -48L14 -17L48 -14L22 9L30 42L0 24L-30 42L-22 9L-48 -14L-14 -17Z" fill="currentColor" fill-opacity=".18"/>
+      <path d="M0 -29L9 -10L29 -8L13 6L18 26L0 15L-18 26L-13 6L-29 -8L-9 -10Z" fill="currentColor" fill-opacity=".52" stroke-width="2"/>
+    </g>`
+  };
   function render({state,team,watchlist,watchReady,watchError,recap,watchOnly,offersOnly,resultsOnly,escape,brand,rankingsLink=''}){
     const {baseline,full,collapsed,busy,error}=recap;
     const cutoff=full?null:baseline;
@@ -310,7 +333,9 @@
       const sub=k==='wins'?`<span>${escape(team)}</span>${rankingsLink}`:k==='watch'?
         (watchReady?watchlist.length+' flagged recruit'+(watchlist.length===1?'':'s'):'My Watchlist'):
         '<span aria-hidden="true" class="rb-recap-stars">★★★★★</span> Around the league';
-      const header=`<div class="rb-recap-hero" style="--school:${color}"><span class="rb-recap-score${n>=100?' rb-recap-large-count':''}">${n}</span>
+      const header=`<div class="rb-recap-hero" style="--school:${color}">
+        <svg class="rb-recap-art" aria-hidden="true" viewBox="0 0 176 104" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${headerArt[k]}</svg>
+        <span class="rb-recap-score${n>=100?' rb-recap-large-count':''}">${n}</span>
         <div><h3>${titles[k]}</h3><div class="rb-recap-sub">${sub}</div></div></div>`;
       const showMore=k==='watch'?n>0:n>=3;
       const action=k==='watch'?'View all '+n+' · Filter &amp; search':'View all '+n;
