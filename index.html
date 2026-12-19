@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=settings-grid" onerror="this.onerror=null;this.href='/styles.css?v=settings-grid-retry'">
+<link rel="stylesheet" href="/styles.css?v=mod-filters" onerror="this.onerror=null;this.href='/styles.css?v=mod-filters-retry'">
 </head>
 <body>
 
@@ -329,7 +329,6 @@ function navigateTo(view, options){
   render();
   if (UI.view === 'teams') loadTeamAvailability().then(render);
   if (UI.view === 'watchlist') loadWatchlist();
-  if (UI.view === 'setup') loadBackupStatus(true);
 }
 
 function escapeHtml(s){
@@ -884,6 +883,7 @@ async function readServerAuth(){
 function applyServerAuth(user){
   UI.pendingDiscordUser = user;
   if (user.team){
+    if(SESSION?.discordId!==user.discordId)resetAdminPanels();
     SESSION = {
       discordId: user.discordId,
       username: user.displayName || user.username,
@@ -895,7 +895,7 @@ function applyServerAuth(user){
     };
   } else {
     SESSION = null;
-    UI.modLogEntries=[];UI.modLogLoaded=false;UI.modLogNext=null;
+    resetAdminPanels();
     UI.loginStep = 'team';
   }
 }
@@ -2129,21 +2129,47 @@ async function updateCommitsFromSheet(){
   render();
 }
 
-async function loadBackupStatus(renderAfter){
-  if (!apiAvailable() || !canViewSettings()) return;
+function bindBackupControls(){
+  const run=document.getElementById('rb-run-backup');
+  if(run)run.onclick=runBackupNow;
+  const refresh=document.getElementById('rb-refresh-backup');
+  if(refresh)refresh.onclick=()=>loadBackupStatus(true);
+}
+
+// A slow status check should not replace other settings inputs while a moderator types.
+function updateBackupCard(){
+  const card=document.getElementById('rb-settings-backup');
+  if(!card || UI.view!=='setup' || !canViewSettings())return;
+  card.innerHTML=renderBackupContents();
+  bindBackupControls();
+}
+
+async function loadBackupStatus(manual=false){
+  if(!apiAvailable() || !canViewSettings() || UI.backupRequest || UI.backingUp)return;
+  const request={};
+  UI.backupRequest=request;
+  if(manual)updateBackupCard();
   try {
-    const res = await fetch('/api/admin/backup', { credentials: 'include' });
-    if (!res.ok) return;
-    const data = await res.json();
-    UI.backupStatus = data.backup || null;
-    UI.backupError = null;
-    if (renderAfter) render();
-  } catch (e) { /* status is non-critical */ }
+    const res=await fetch('/api/admin/backup',{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(15000)});
+    const data=await res.json();
+    if(!res.ok || !data.backup)throw Error();
+    if(UI.backupRequest!==request)return;
+    UI.backupStatus=data.backup;
+    UI.backupError=null;
+  }catch{
+    if(UI.backupRequest===request)UI.backupError='Could not check backup status. Refresh to retry.';
+  }finally{
+    if(UI.backupRequest===request){
+      UI.backupRequest=null;
+      updateBackupCard();
+    }
+  }
 }
 
 async function runBackupNow(){
   if (queueSettingsAction('backup')) return;
   if (!apiAvailable() || !canViewSettings() || UI.backingUp) return;
+  UI.backupRequest = null;
   UI.backingUp = true;
   UI.backupError = null;
   render();
@@ -2239,7 +2265,7 @@ async function logout(){
   }
   SESSION = null;
   UI.coachRecap = null;
-  UI.modLogEntries=[];UI.modLogLoaded=false;UI.modLogNext=null;
+  resetAdminPanels();
   UI.watchlistIds = []; UI.watchlistLoaded = false; UI.watchlistTeam = ''; UI.watchlistStage = ''; UI.watchlistVersion=-1; UI.watchlistError = ''; UI.watchlistPending = {}; UI.pendingWatchlistBulk = null;
   UI.pendingDiscordUser = null;
   UI.coachHistory=null;UI.myCommitsTab='current';
@@ -3701,6 +3727,8 @@ function render(){
   if(focusedBoardSearch)UI.boardSearch=focusedBoardSearch.value;
   const pagePosition={left:submitModalLock?submitModalLock.x:(window.scrollX || 0),top:submitModalLock?submitModalLock.y:(window.scrollY || 0),behavior:'instant'};
   if(!UI.restorePageScroll)captureListSearches();
+  const modFocus=UI.view==='modlog' && document.activeElement?.id?.startsWith('rb-mod-')?document.activeElement.id:'';
+  const openLogs=new Set(Array.from(document.querySelectorAll('[data-mod-entry][open]'),el=>el.dataset.modEntry));
   const expandedOffers=new Set(Array.from(document.querySelectorAll('[data-offer-key][open]'),el=>el.getAttribute('data-offer-key')));
   const submitScroll=document.getElementById('rb-submit-dialog')?.scrollTop || 0;
   captureRescindDraft();
@@ -3763,6 +3791,8 @@ function render(){
   if(nextNav && nextNav!==previousNav)nextNav.scrollLeft=navScrollLeft;
   if((UI.showSubmitModal || UI.pendingSingleRescind) && !submitModalLock)window.scrollTo(pagePosition);
   bindEvents();
+  if(openLogs.size)document.querySelectorAll('[data-mod-entry]').forEach(el=>{el.open=openLogs.has(el.dataset.modEntry);});
+  if(modFocus)document.getElementById(modFocus)?.focus({preventScroll:true});
   if(activitySelection){
     const field=document.getElementById('rb-activity-search');
     field?.focus({preventScroll:true});
@@ -3846,35 +3876,101 @@ function renderHomePage(){
   return html;
 }
 
-async function loadModLog(more){
-  if(!canViewSettings() || UI.modLogLoading)return;
-  UI.modLogLoading=true;UI.modLogError=null;
+function resetAdminPanels(){
+  UI.modLogEntries=[]; UI.modLogLoaded=false; UI.modLogNext=null;
+  UI.modLogFilters=null; UI.modLogModerator=''; UI.modLogAction='';
+  UI.modLogRequest=null; UI.modLogError=null;
+  UI.backupStatus=null; UI.backupError=null; UI.backupRequest=null;
+}
+
+async function loadModLog(more, repaint=true){
+  if(!canViewSettings() || (more && (!UI.modLogNext || UI.modLogRequest)))return;
   const viewer=SESSION.discordId;
+  const request={};
+  UI.modLogRequest=request;
+  UI.modLogError=null;
+  if(repaint)render();
   try{
-    const response=await fetch('/api/admin/mod-log'+(more && UI.modLogNext?'?before='+UI.modLogNext:''),{credentials:'include',cache:'no-store'});
+    const params=new URLSearchParams();
+    if(UI.modLogModerator)params.set('moderator',UI.modLogModerator);
+    if(UI.modLogAction)params.set('action',UI.modLogAction);
+    if(more)params.set('before',UI.modLogNext);
+    const response=await fetch('/api/admin/mod-log'+(params.toString()?'?'+params:''),{credentials:'include',cache:'no-store'});
     const data=await response.json();
     if(!response.ok || !data.ok)throw Error(data.error || 'Could not load the moderation log.');
-    if(!SESSION || SESSION.discordId!==viewer || !canViewSettings())return;
-    UI.modLogEntries=more?(UI.modLogEntries || []).concat(data.entries):data.entries;
+    if(request!==UI.modLogRequest || !canViewSettings() || SESSION.discordId!==viewer)return;
+    UI.modLogEntries=more?UI.modLogEntries.concat(data.entries):data.entries;
     UI.modLogNext=data.next;
-  }catch(error){UI.modLogError=error.message;}
-  finally{UI.modLogLoading=false;UI.modLogLoaded=true;if(UI.view==='modlog')render();}
+    if(data.filters)UI.modLogFilters=data.filters;
+  }catch(error){
+    if(request===UI.modLogRequest)UI.modLogError=error.message;
+  }finally{
+    if(request===UI.modLogRequest){
+      UI.modLogRequest=null;
+      UI.modLogLoaded=true;
+      if(UI.view==='modlog')render();
+    }
+  }
 }
+
+function setModLogFilters(moderator,action){
+  UI.modLogModerator=moderator;
+  UI.modLogAction=action;
+  UI.modLogEntries=[];
+  UI.modLogNext=null;
+  return loadModLog(false);
+}
+
+function renderModLogEntry(entry,date){
+  const actor=entry.actor || {}, team=actor.team || '';
+  const brand=getTeamBranding(team);
+  const badge=brand?.abbrev || (team || actor.name || 'MOD').slice(0,3).toUpperCase();
+  const role=String(actor.role || '').replace(/^./,c=>c.toUpperCase());
+  const completed=entry.status==='completed';
+  const status=completed?'':entry.status==='failed'?'Failed':'Unconfirmed';
+  const details=entry.details.map(detail=>completed?detail:detail.replace(/^Deleted offer:/,'Offer missing from submitted copy:'));
+  const preview=details.length===1 && details[0].length<=120 ? details[0] :
+    details.length+' '+(completed?'change':'detail')+(details.length===1?'':'s');
+  return '<details class="rb-log-entry" data-mod-entry="'+escapeHtml(entry.id)+'"><summary>'+
+    '<span class="rb-recap-icon" style="--school:'+teamBorderColor(brand)+'" aria-hidden="true">'+escapeHtml(badge)+'</span>'+
+    '<span class="rb-log-actor"><strong>'+escapeHtml(actor.name || actor.id)+'</strong><span>'+escapeHtml([team,role].filter(Boolean).join(' · '))+'</span></span>'+
+    '<span class="rb-log-action"><strong>'+escapeHtml(entry.action)+'</strong>'+
+    (status?' <span class="rb-log-warning">'+status+'</span>':'')+
+    (details.length?'<span class="rb-log-preview">'+escapeHtml(preview)+'</span>':'')+'</span>'+
+    '<time datetime="'+date.toISOString()+'">'+escapeHtml(date.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}))+'</time></summary>'+
+    '<div class="rb-log-details">'+(details.length?'<ul>'+details.map(detail=>'<li>'+escapeHtml(detail)+'</li>').join('')+'</ul>':'')+
+    '<div>'+escapeHtml(date.toLocaleString())+(actor.id?' · Discord ID '+escapeHtml(actor.id):'')+'</div></div></details>';
+}
+
 function renderModLog(){
-  if(!UI.modLogLoaded && !UI.modLogLoading)loadModLog(false);
-  let html=renderListPageHeading('Mod Log','Moderator activity','<button class="rb-btn" id="rb-refresh-mod-log"'+(UI.modLogLoading?' disabled':'')+'>Refresh</button>')+
-    '<div class="rb-card" style="padding:20px;">';
-  if(UI.modLogError)html+='<p role="alert">'+escapeHtml(UI.modLogError)+'</p>';
-  if(!(UI.modLogEntries || []).length)html+='<p style="color:var(--slate);">'+(UI.modLogLoading?'Loading…':'No moderation actions recorded yet. Actions are recorded from this update onward.')+'</p>';
-  (UI.modLogEntries || []).forEach(function(entry){
-    const actor=entry.actor || {};
-    html+='<article style="border-top:2px solid var(--hairline, #454749);padding:22px 0;margin-top:14px;overflow-wrap:anywhere;"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong>'+escapeHtml(entry.status!=='completed' && entry.action==='Published league changes'?'League save attempt':entry.action)+'</strong><time style="font-size:12px;color:var(--slate);" datetime="'+new Date(entry.at).toISOString()+'">'+escapeHtml(new Date(entry.at).toLocaleString())+'</time></div><p style="font-size:13px;margin:8px 0;">'+escapeHtml(actor.name || actor.id)+' · '+escapeHtml(actor.role || '')+(actor.team?' · '+escapeHtml(actor.team):'')+' <span style="color:var(--slate);">('+escapeHtml(actor.id || '')+')</span></p>';
-    if(entry.status!=='completed')html+='<p style="color:var(--alert);">'+(entry.status==='failed'?'Not saved.': 'Completion not confirmed')+'</p>';
-    if(entry.details.length)html+='<details class="rb-subpanel"><summary>'+(entry.status==='completed'?'View changes':'View details')+' ('+entry.details.length+')</summary><ul style="padding-left:20px;">'+entry.details.map(function(detail){return '<li style="margin-top:8px;white-space:pre-wrap;">'+escapeHtml(entry.status!=='completed'?detail.replace(/^Deleted offer:/,'Offer missing from submitted copy:'):detail)+'</li>';}).join('')+'</ul></details>';
-    html+='</article>';
-  });
-  if(UI.modLogNext)html+='<button class="rb-btn" id="rb-more-mod-log"'+(UI.modLogLoading?' disabled':'')+'>Load older actions</button>';
-  return html+'</div>';
+  if(!UI.modLogLoaded && !UI.modLogRequest)loadModLog(false,false);
+  const entries=UI.modLogEntries || [], filters=UI.modLogFilters || {moderators:[],actions:[]};
+  const busy=!!UI.modLogRequest, filtered=UI.modLogModerator || UI.modLogAction;
+  const option=(value,label,selected)=>'<option value="'+escapeHtml(value)+'"'+(value===selected?' selected':'')+'>'+escapeHtml(label)+'</option>';
+  let html=renderListPageHeading('Mod Log','Moderator activity','<button class="rb-btn" id="rb-refresh-mod-log"'+(busy?' disabled':'')+'>Refresh</button>');
+  html+='<div class="rb-card rb-log-filters">'+
+    '<label>Moderator<select class="rb-input" id="rb-mod-moderator"><option value="">All moderators</option>'+
+    filters.moderators.map(actor=>option(actor.id,actor.name,UI.modLogModerator)).join('')+'</select></label>'+
+    '<label>Action type<select class="rb-input" id="rb-mod-action"><option value="">All actions</option>'+
+    filters.actions.map(action=>option(action,action,UI.modLogAction)).join('')+'</select></label>'+
+    '<button class="rb-btn" id="rb-mod-clear"'+(filtered?'':' disabled')+'>Clear filters</button>'+
+    '<span role="status">'+(busy?'Loading…':entries.length+' action'+(entries.length===1?'':'s')+' shown')+'</span></div>';
+  if(UI.modLogError)html+='<p class="rb-card rb-log-message" role="alert">'+escapeHtml(UI.modLogError)+'</p>';
+  if(!entries.length && !busy && !UI.modLogError)html+='<p class="rb-card rb-log-message">'+(filtered?'No actions match these filters.':'No moderation actions recorded yet.')+'</p>';
+  let day='';
+  for(const entry of entries){
+    const date=new Date(entry.at);
+    const label=date.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'});
+    if(day!==label){
+      if(day)html+='</section>';
+      day=label;
+      html+='<section class="rb-card rb-log-day"><h2 class="rb-h">'+escapeHtml(day)+'</h2>';
+    }
+    html+=renderModLogEntry(entry,date);
+  }
+  if(day)html+='</section>';
+  if(UI.modLogNext)html+='<button class="rb-btn" id="rb-more-mod-log"'+(busy?' disabled':'')+'>Load older actions</button>';
+  return html;
 }
 
 function activeNavView(){
@@ -6372,11 +6468,35 @@ function pendingCommitChanges(){
   });
 }
 
+function renderBackupContents(){
+  const backup=UI.backupStatus;
+  const busy=!!UI.backupRequest || UI.backingUp;
+  const error=UI.backupError || (backup?.configured && backup.error);
+  const ready=backup?.configured && backup.ok;
+  const status=UI.backingUp?'Backing up':UI.backupRequest?'Checking':error?'Needs attention':
+    !backup?'Unavailable':!backup.configured?'Not configured':ready?'Ready':'Configured';
+  const tone=busy?'':error?' rb-settings-status-error':ready?' rb-settings-status-ready':'';
+  let html='<div class="rb-backup-heading"><h2 class="rb-h">Backup</h2><span role="status" class="rb-settings-status'+tone+'">'+status+'</span></div>'+
+    '<p class="rb-settings-note">Each backup replaces the latest JSON snapshot and offers CSV on GitHub.</p>';
+  if(error && !busy)html+='<p class="rb-settings-note" role="alert">'+escapeHtml(error)+'</p>';
+  else if(backup?.configured){
+    const target=[backup.repo,backup.csvPath].filter(Boolean).join(' / ');
+    const last=backup.exportedAt?new Date(backup.exportedAt).toLocaleString():ready?'Completed':'No backup recorded';
+    html+='<div class="rb-backup-info"><span>Last backup <strong>'+escapeHtml(last)+'</strong></span>'+
+      (target?'<span>'+escapeHtml(target)+'</span>':'')+'</div>';
+  }else if(!busy)html+='<p class="rb-settings-note">'+(backup?'Connect GitHub backup settings to enable manual backups.':'Backup status is available on the hosted site.')+'</p>';
+  html+='<div class="rb-settings-actions"><button class="rb-btn'+(backup?.configured?' rb-btn-gold':'')+'" id="rb-run-backup"'+
+    (busy || !backup?.configured?' disabled':'')+'>'+(UI.backingUp?'Backing up…':'Run backup now')+'</button>'+
+    '<button class="rb-btn" id="rb-refresh-backup"'+(busy || !apiAvailable()?' disabled':'')+'>Refresh status</button></div>';
+  return html;
+}
+
 function renderClassSetup(){
+  if(!canViewSettings())return renderAccessDenied();
+  if(!settingsDraft && !settingsSaving)void loadBackupStatus();
   beginSettingsDraft();
   const saveControl = '<div class="rb-settings-save"><div class="rb-card"><div>' + (UI.settingsStatus ? '<p role="status">' + escapeHtml(UI.settingsStatus) + '</p>' : '') + (UI.settingsError ? '<p role="alert" style="color:var(--alert)">' + escapeHtml(UI.settingsError) + '</p>' : '') + '</div><button class="rb-btn" id="rb-discard-settings"' + (!hasSettingsChanges() ? ' hidden' : '') + (settingsSaving ? ' disabled' : '') + '>Discard changes</button><button class="rb-btn rb-btn-gold" id="rb-save-settings"' + (settingsSaving || !hasSettingsChanges() ? ' disabled' : '') + '>' + (settingsSaving ? 'Saving…' : 'Save changes') + '</button></div></div>';
   let html = '';
-  if (!canViewSettings()) return renderAccessDenied();
   const stage = recruitingStage();
   const stageConfig = recruitingStageConfig();
   const seasonEnd = activeCommitSeasonEnd();
@@ -6394,29 +6514,27 @@ function renderClassSetup(){
   html += '<div class="rb-settings-note" id="rb-week-help">Enter the upcoming week. Earlier campus visits are locked.</div></div>';
   html += '<input class="rb-input" type="number" min="1" max="99" step="1" id="rb-current-week" aria-describedby="rb-week-help" value="'+NZCFLVisitRules.current(DB)+'"></div>';
 
-  html += '<section class="rb-card rb-settings-wide"><div class="rb-settings-grid">';
-  html += '<div><div class="rb-h">Recruiting stage</div>';
+  html += '<section class="rb-card rb-settings-tools rb-stage-settings"><h2 class="rb-h">Recruiting stage</h2>';
   html += '<div class="rb-settings-note">' + (canUseDangerZone() ? 'Switching stages clears the current class, board and offers.' : 'Only commissioners can change the recruiting stage.') + '</div>';
   html += '<div class="rb-segmented" role="group" aria-label="Recruiting stage">';
   Object.keys(RECRUITING_STAGES).forEach(function(key){
     html += '<button type="button" aria-pressed="' + (stage === key) + '" data-recruiting-stage="' + escapeHtml(key) + '"' + (!canUseDangerZone() ? ' disabled' : '') + '>' + escapeHtml(RECRUITING_STAGES[key].label) + '</button>';
   });
-  html += '</div></div>';
-  html += '<div><div class="rb-h">' + escapeHtml(stageConfig.setupLabel) + '</div>';
+  html += '</div></section>';
+  html += '<section class="rb-card rb-settings-tools"><h2 class="rb-h">' + escapeHtml(stageConfig.setupLabel) + '</h2>';
   html += '<div class="rb-settings-note">' + (stageConfig.usesDefaultClass ? 'Default: ' + escapeHtml(DEFAULT_CLASS_NAME) : (stage === 'transfer' ? 'Upload the transfer PDF, review the extracted players, then open the board.' : 'Upload this stage&apos;s player CSV before opening the board.')) + '</div>';
   html += '<input class="rb-file-input" type="file" id="rb-class-file" accept="' + (stage === 'transfer' ? '.pdf,application/pdf' : '.csv,text/csv') + '"' + (UI.transferLoading ? ' disabled' : '') + ' />';
-  html += '<label class="rb-file-label" for="rb-class-file">Upload class file</label>';
-  html += '<span class="rb-stat" style="font-size:12px;color:var(--slate);margin-left:10px;">' + escapeHtml(UI.classFileName || (DB.fullRoster.length ? (stageConfig.usesDefaultClass && DB.defaultClassLoaded ? DEFAULT_CLASS_NAME : stageConfig.label + (stage === 'transfer' ? ' PDF' : ' CSV')) : 'No file selected')) + '</span>';
-  html += '</div>';
-  if (stage === 'cpr') html += '<div class="rb-cpr-export"><div class="rb-h" style="font-size:15px;">Player history</div><p>Upload the league .json or .json.gz export to add previous team and eligibility.</p><input type="file" class="rb-file-input" id="rb-cpr-export" accept=".json,.gz,application/json,application/gzip"' + (!DB.fullRoster.length || UI.cprMetadataLoading ? ' disabled' : '') + ' /><label class="rb-file-label" for="rb-cpr-export">Upload league export</label>' + (!DB.fullRoster.length ? '<p>Load the CPR CSV first.</p>' : '') + (UI.cprMetadataStatus ? '<p role="status">' + escapeHtml(UI.cprMetadataStatus) + '</p>' : '') + '</div>';
-  if (stage === 'cpr') html += '<div class="rb-cpr-export"><div class="rb-h" style="font-size:15px;">Scholarship history</div><p>Link the scholarship sheet after importing the league export. “On Scholly?” (column O) marks scholarship recruits and creates their threads, even below the rating cutoff.</p><input class="rb-input" id="rb-scholarship-source" aria-label="Scholarship Google Sheet" value="' + escapeHtml(DB.scholarshipSource?.url || 'https://docs.google.com/spreadsheets/d/1K39AsZ2AqAh2hjxDGT7XTm2WrAnACsJcfDcZNlmmTAA/edit') + '" /><button class="rb-btn" id="rb-scholarship-refresh"' + (UI.scholarshipLoading || UI.cprMetadataLoading || !DB.fullRoster.length ? ' disabled' : '') + '>Read scholarship history</button>' + (DB.scholarshipSource ? '<p>Saved source: class ' + DB.scholarshipSource.season + '</p>' : '') + (UI.scholarshipStatus ? '<p role="status">' + escapeHtml(UI.scholarshipStatus) + '</p>' : '') + '</div>';
+  html += '<div class="rb-settings-actions"><label class="rb-file-label" for="rb-class-file">Upload class file</label>';
+  html += '<span class="rb-settings-note">' + escapeHtml(UI.classFileName || (DB.fullRoster.length ? (stageConfig.usesDefaultClass && DB.defaultClassLoaded ? DEFAULT_CLASS_NAME : stageConfig.label + (stage === 'transfer' ? ' PDF' : ' CSV')) : 'No file selected')) + '</span>';
+  html += '</div></section>';
+  if (stage === 'cpr') html += '<div class="rb-card rb-cpr-export"><div class="rb-h">Player history</div><p>Upload the league .json or .json.gz export to add previous team and eligibility.</p><input type="file" class="rb-file-input" id="rb-cpr-export" accept=".json,.gz,application/json,application/gzip"' + (!DB.fullRoster.length || UI.cprMetadataLoading ? ' disabled' : '') + ' /><label class="rb-file-label" for="rb-cpr-export">Upload league export</label>' + (!DB.fullRoster.length ? '<p>Load the CPR CSV first.</p>' : '') + (UI.cprMetadataStatus ? '<p role="status">' + escapeHtml(UI.cprMetadataStatus) + '</p>' : '') + '</div>';
+  if (stage === 'cpr') html += '<div class="rb-card rb-cpr-export"><div class="rb-h">Scholarship history</div><p>Link the scholarship sheet after importing the league export. “On Scholly?” (column O) marks scholarship recruits and creates their threads, even below the rating cutoff.</p><input class="rb-input" id="rb-scholarship-source" aria-label="Scholarship Google Sheet" value="' + escapeHtml(DB.scholarshipSource?.url || 'https://docs.google.com/spreadsheets/d/1K39AsZ2AqAh2hjxDGT7XTm2WrAnACsJcfDcZNlmmTAA/edit') + '" /><button class="rb-btn" id="rb-scholarship-refresh"' + (UI.scholarshipLoading || UI.cprMetadataLoading || !DB.fullRoster.length ? ' disabled' : '') + '>Read scholarship history</button>' + (DB.scholarshipSource ? '<p>Saved source: class ' + DB.scholarshipSource.season + '</p>' : '') + (UI.scholarshipStatus ? '<p role="status">' + escapeHtml(UI.scholarshipStatus) + '</p>' : '') + '</div>';
 
-  html += '</div>';
-  if (stage === 'transfer') html += renderTransferImportPreview();
-  if (UI.classError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.classError) + '</div>';
+  if (stage === 'transfer' && (UI.transferLoading || UI.transferDraft)) html += '<div class="rb-card rb-settings-wide">' + renderTransferImportPreview() + '</div>';
+  if (UI.classError) html += '<div class="rb-settings-wide" role="alert" style="color:var(--alert);">' + escapeHtml(UI.classError) + '</div>';
   if (DB.fullRoster.length && (!DB.wave1Released || !DB.wave2Released)){
     const maxRank = DB.fullRoster[DB.fullRoster.length - 1].rank;
-    html += '<div class="rb-settings-row rb-settings-release">';
+    html += '<div class="rb-card rb-settings-row rb-settings-wide">';
     html += '<div class="rb-settings-note">' + (stage === 'transfer' ? DB.fullRoster.length + ' transfers loaded in document order' : DB.fullRoster.length + ' prospects loaded, ranked #1&ndash;#' + maxRank) + '</div>';
     html += '<div class="rb-settings-actions">';
     if (stageConfig.usesWaves){
@@ -6427,7 +6545,6 @@ function renderClassSetup(){
     }
     html += '</div></div>';
   }
-  html += '</section>';
 
   html += '<div class="rb-card">';
   html += '<div class="rb-h">Commit Tracking</div>';
@@ -6473,29 +6590,7 @@ function renderClassSetup(){
 
   html += renderAutoCommitSettings();
 
-  const backup = UI.backupStatus || {};
-  const backupConfigured = !!(UI.backupStatus && backup.configured);
-  html += '<div class="rb-card rb-settings-tools">';
-  html += '<div class="rb-h">Backup</div>';
-  html += '<div class="rb-settings-note">Each backup replaces the latest JSON snapshot and offers CSV on GitHub.</div>';
-  if (!UI.backupStatus){
-    html += '<div class="rb-settings-status" style="margin-bottom:12px;">CHECKING</div>';
-  } else if (!backup.configured){
-    html += '<div class="rb-settings-status" style="margin-bottom:10px;">NOT CONFIGURED</div>';
-    html += '<div style="font-size:13px;color:var(--slate);line-height:1.4;margin-bottom:12px;">Manual backups are unavailable until GitHub backup settings are connected.</div>';
-  } else {
-    const statusText = backup.ok ? ('Last backup: ' + (backup.exportedAt ? new Date(backup.exportedAt).toLocaleString() : 'complete')) : (backup.error ? 'Last backup failed' : 'Configured');
-    html += '<div class="rb-settings-status ' + (backup.ok ? 'rb-settings-status-ready' : (backup.error ? 'rb-settings-status-error' : '')) + '" style="margin-bottom:8px;">' + escapeHtml(backup.ok ? 'READY' : (backup.error ? 'NEEDS ATTENTION' : 'CONFIGURED')) + '</div>';
-    html += '<div style="font-size:13px;color:' + (backup.ok ? 'var(--gold)' : 'var(--slate)') + ';margin-bottom:6px;">' + escapeHtml(statusText) + '</div>';
-    html += '<div class="rb-stat" style="font-size:11px;color:var(--slate);margin-bottom:12px;">' + escapeHtml((backup.repo || '') + (backup.csvPath ? ' / ' + backup.csvPath : '')) + '</div>';
-  }
-  html += '<div class="rb-settings-actions">';
-  html += '<button class="rb-btn ' + (backupConfigured ? 'rb-btn-gold' : '') + '" id="rb-run-backup" ' + (UI.backingUp || !backupConfigured ? 'disabled' : '') + '>' + (UI.backingUp ? 'Backing up...' : 'Run backup now') + '</button>';
-  html += '<button class="rb-btn" id="rb-refresh-backup">Refresh status</button>';
-  html += '</div>';
-  if (UI.backupError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.backupError) + '</div>';
-  if (backup.configured && backup.error && !UI.backupError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(backup.error) + '</div>';
-  html += '</div>';
+  html += '<section class="rb-card rb-settings-tools" id="rb-settings-backup">' + renderBackupContents() + '</section>';
 
   html += '<div class="rb-card rb-settings-tools">';
   html += '<div class="rb-h">Archive Center</div>';
@@ -7251,8 +7346,13 @@ function bindEvents(){
   document.querySelectorAll('[data-remove-kenny-test]').forEach(function(button){button.onclick=function(e){e.stopPropagation();UI.removeKennyTest=true;render();};});
   const cancelTest=document.getElementById('rb-cancel-kenny-test');if(cancelTest)cancelTest.onclick=function(){UI.removeKennyTest=false;render();};
   const confirmTest=document.getElementById('rb-confirm-kenny-test');if(confirmTest)confirmTest.onclick=removeKennyTestOffer;
-  const refreshLog=document.getElementById('rb-refresh-mod-log');if(refreshLog)refreshLog.onclick=function(){loadModLog(false);};
-  const moreLog=document.getElementById('rb-more-mod-log');if(moreLog)moreLog.onclick=function(){loadModLog(true);};
+  const moderator=document.getElementById('rb-mod-moderator'), actionType=document.getElementById('rb-mod-action');
+  if(moderator && actionType){
+    moderator.onchange=actionType.onchange=()=>setModLogFilters(moderator.value,actionType.value);
+    document.getElementById('rb-mod-clear').onclick=()=>setModLogFilters('','');
+  }
+  const refreshLog=document.getElementById('rb-refresh-mod-log');if(refreshLog)refreshLog.onclick=()=>loadModLog(false);
+  const moreLog=document.getElementById('rb-more-mod-log');if(moreLog)moreLog.onclick=()=>loadModLog(true);
   const removePlayer=document.getElementById('rb-remove-player');
   const renamePlayer=document.getElementById('rb-rename-player');
   if(renamePlayer)renamePlayer.onclick=()=>openPlayerRename(renamePlayer.getAttribute('data-player'));
@@ -8131,10 +8231,7 @@ function bindEvents(){
   if (applyCommitOverrideBtn) applyCommitOverrideBtn.onclick = requestManualCommitOverride;
   const clearCommitOverrideBtn = document.getElementById('rb-clear-commit-override');
   if (clearCommitOverrideBtn) clearCommitOverrideBtn.onclick = requestClearCommit;
-  const runBackupBtn = document.getElementById('rb-run-backup');
-  if (runBackupBtn) runBackupBtn.onclick = runBackupNow;
-  const refreshBackupBtn = document.getElementById('rb-refresh-backup');
-  if (refreshBackupBtn) refreshBackupBtn.onclick = function(){ loadBackupStatus(true); };
+  bindBackupControls();
   const saveCommitSheetBtn = document.getElementById('rb-save-commit-sheet');
   if (saveCommitSheetBtn) saveCommitSheetBtn.onclick = saveCommitSheetUrl;
   const changeCommitSheetBtn = document.getElementById('rb-change-commit-sheet');

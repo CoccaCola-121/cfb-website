@@ -1200,6 +1200,66 @@ test('Settings and Mod Log keep the shared title and subtitle rows', () => {
   assert.match(html, /id="rb-refresh-mod-log"/);
 });
 
+test('mod log keeps the newest filter selection and includes it when loading older actions', async () => {
+  const {app,context,elements}=harness();
+  app.setReady();
+  app.setSession({team:'Michigan State',accessLevel:'moderator',discordId:'mod'});
+  app.UI.view='modlog';
+  app.UI.modLogLoaded=true;
+  const calls=[];
+  context.URLSearchParams=URLSearchParams;
+  context.fetch=url=>new Promise(resolve=>calls.push({url,respond:data=>resolve(Response.json({ok:true,...data}))}));
+  const moderator=elements['rb-mod-moderator']=element(), action=elements['rb-mod-action']=element();
+  elements['rb-mod-clear']=element();
+  elements['rb-more-mod-log']=element();
+  app.bindEvents();
+  moderator.value='123';
+  const first=moderator.onchange();
+  action.value='Opened offers';
+  const second=action.onchange();
+  const entry={id:17,at:1700000000000,actor:{id:'123',name:'A & B'},action:action.value,details:['<league>'],status:'completed'};
+  calls[1].respond({entries:[entry],next:17,filters:{moderators:[entry.actor],actions:[entry.action]}});
+  await second;
+  calls[0].respond({entries:[],next:null});
+  await first;
+  const html=elements['rb-app'].innerHTML;
+  assert.match(html,/value="123" selected>A &amp; B/);
+  assert.match(html,/value="Opened offers" selected/);
+  assert.match(html,/&lt;league&gt;/);
+  const more=elements['rb-more-mod-log'].onclick();
+  const params=new URL(calls[2].url,'https://example.test').searchParams;
+  assert.deepEqual(Object.fromEntries(params),{moderator:'123',action:'Opened offers',before:'17'});
+  calls[2].respond({entries:[{...entry,id:7}],next:null});
+  await more;
+  assert.equal(app.UI.modLogEntries.length,2);
+  const clear=elements['rb-mod-clear'].onclick();
+  assert.equal(calls[3].url,'/api/admin/mod-log');
+  calls[3].respond({entries:[],next:null});
+  await clear;
+  assert.equal(app.UI.modLogAction,'');
+  assert.equal(app.UI.modLogModerator,'');
+});
+
+test('direct Settings visits check backup status and a failed check allows retry', async () => {
+  const {app,context,elements}=harness();
+  app.setSession({team:'Michigan State',accessLevel:'moderator',discordId:'mod'});
+  app.UI.view='setup';
+  context.window.location.protocol='https:';
+  context.AbortSignal=AbortSignal;
+  const card=elements['rb-settings-backup']=element();
+  elements['rb-refresh-backup']=element();
+  context.fetch=async()=>Response.json({error:'Unavailable'},{status:503});
+  const html=app.renderClassSetup();
+  assert.match(html,/Checking/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(card.innerHTML,/Could not check backup status/);
+  assert.doesNotMatch(card.innerHTML,/Checking/);
+  context.fetch=async()=>Response.json({ok:true,backup:{configured:true,ok:true}});
+  await elements['rb-refresh-backup'].onclick();
+  assert.match(card.innerHTML,/Ready/);
+  assert.doesNotMatch(card.innerHTML,/role="alert"/);
+});
+
 test('settings save enables for drafts and discard restores the saved settings', () => {
   const {app,elements} = harness();
   app.setSession({accessLevel:'commissioner'});
