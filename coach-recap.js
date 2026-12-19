@@ -299,7 +299,6 @@
         <section class="rb-recap-list rb-recap-expanded" aria-label="${titles[expanded]}">
           <div class="rb-recap-list-bar">
             <div class="rb-recap-tabs" role="group" aria-label="Recap lists">${tabs}</div>
-            ${expanded==='wins'?rankingsLink:''}
             ${button('close','<span class="rb-recap-long">Close list</span><span class="rb-recap-short" aria-hidden="true">×</span>','aria-label="Close list"')}
           </div>
           ${expanded==='watch'?activityList():list(expanded,true)}

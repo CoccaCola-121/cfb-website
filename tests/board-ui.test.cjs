@@ -136,6 +136,13 @@ test('empty recap distinguishes a new class from a quiet period and only links t
   app.render();
   assert.match(elements['rb-app'].innerHTML,/No new commitments/);
   assert.match(elements['rb-app'].innerHTML,/data-recap="commits"[^>]*>1 commit this cycle/);
+  app.UI.coachRecap.expanded='wins';
+  app.render();
+  assert.match(elements['rb-app'].innerHTML,/aria-label="Close list"/);
+  assert.doesNotMatch(elements['rb-app'].innerHTML,/rb-recap-rankings/);
+  app.UI.coachRecap.expanded='';
+  app.render();
+  assert.match(elements['rb-app'].innerHTML,/rb-recap-rankings/);
 });
 
 test('recap highlights only home five-stars, keeps three cards and routes recent rule details to My Offers',()=>{
