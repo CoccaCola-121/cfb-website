@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=settings-width" onerror="this.onerror=null;this.href='/styles.css?v=settings-width-retry'">
+<link rel="stylesheet" href="/styles.css?v=settings-grid" onerror="this.onerror=null;this.href='/styles.css?v=settings-grid-retry'">
 </head>
 <body>
 
@@ -3862,7 +3862,7 @@ async function loadModLog(more){
 }
 function renderModLog(){
   if(!UI.modLogLoaded && !UI.modLogLoading)loadModLog(false);
-  let html=renderListPageHeading('Mod Log','','<button class="rb-btn" id="rb-refresh-mod-log"'+(UI.modLogLoading?' disabled':'')+'>Refresh</button>')+
+  let html=renderListPageHeading('Mod Log','Moderator activity','<button class="rb-btn" id="rb-refresh-mod-log"'+(UI.modLogLoading?' disabled':'')+'>Refresh</button>')+
     '<div class="rb-card" style="padding:20px;">';
   if(UI.modLogError)html+='<p role="alert">'+escapeHtml(UI.modLogError)+'</p>';
   if(!(UI.modLogEntries || []).length)html+='<p style="color:var(--slate);">'+(UI.modLogLoading?'Loading…':'No moderation actions recorded yet. Actions are recorded from this update onward.')+'</p>';
@@ -6341,7 +6341,7 @@ function renderAutoCommitSettings(){
   const cap=DB.scholarshipCapacity,totals=NZCFLAutoCommits.counts(DB);
   const hasCommits=Object.values(totals.scholarship).some(n=>n>0);
   let html='<section class="rb-card rb-auto-settings"><div class="rb-h">Auto-commits</div>';
-  html+='<details class="rb-auto-capacity rb-subpanel"'+(!cap?' open':'')+'><summary>Scholarship balances'+(cap?' · '+Object.keys(cap.teams).length+' balances saved':'')+'</summary>';
+  html+='<details class="rb-auto-capacity rb-subpanel"'+(!cap?' open':'')+'><summary>Scholarship balances'+(cap?' · '+Object.keys(cap.teams).length+' saved':'')+'</summary>';
   html+='<p class="rb-auto-note">'+(recruitingStage()==='hs'?'Upcoming-class balances from column D':'Current-year balances from column E')+'; website commits are deducted automatically.</p>';
   html+='<div class="rb-auto-source"><input class="rb-input" id="rb-capacity-source" aria-label="Scholarship counts sheet" value="'+escapeHtml(cap?.source || DEFAULT_CAPACITY_SHEET)+'" /><button class="rb-btn" id="rb-capacity-read"'+(UI.capacityLoading || hasCommits?' disabled':'')+'>'+(UI.capacityLoading?'Reading…':'Read starting counts')+'</button></div>';
   if(hasCommits)html+='<p class="rb-auto-note">Starting counts are frozen while scholarship commitments exist.</p>';
@@ -6380,43 +6380,45 @@ function renderClassSetup(){
   const stage = recruitingStage();
   const stageConfig = recruitingStageConfig();
   const seasonEnd = activeCommitSeasonEnd();
-  html += renderListPageHeading('Settings', '');
+  html += renderListPageHeading('Settings', stage === 'transfer' ? 'Transfer recruiting' : stageConfig.label + ' recruiting');
+  html += '<div class="rb-settings-grid">';
 
-  html += '<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;border-color:' + (offersLocked() ? '#6F1D1B' : 'var(--hairline)') + ';">';
-  html += '<div class="rb-offer-window-row">';
-  html += '<div><div class="rb-h" style="font-size:16px;">Offer Window</div><div class="rb-stat" style="font-size:12px;color:var(--slate);margin-top:4px;">' + (offersLocked() ? 'Closed to new offers' : 'Open for new offers') + '</div></div>';
+  html += '<div class="rb-card rb-settings-row"'+(offersLocked() ? ' style="border-color:#6F1D1B;"' : '')+'>';
+  html += '<div><div class="rb-h">Offer Window</div><div class="rb-settings-note">' + (offersLocked() ? 'Closed to new offers' : 'Open for new offers') + '</div></div>';
   html += '<div class="rb-offer-window-actions">';
   html += '<span class="rb-offer-status ' + (offersLocked() ? 'rb-offer-status-closed' : '') + '">' + (offersLocked() ? 'LOCKED' : 'OPEN') + '</span>';
   html += '<label class="rb-toggle rb-offer-lock-toggle"><span>Lock offers</span><input type="checkbox" role="switch" id="rb-offers-lock-toggle" ' + (offersLocked() ? 'checked' : '') + ' /><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label>';
   html += '</div></div>';
 
-  html += '</div>';
+  html += '<div class="rb-card rb-settings-row"><div><label for="rb-current-week" class="rb-h">Current week</label>';
+  html += '<div class="rb-settings-note" id="rb-week-help">Enter the upcoming week. Earlier campus visits are locked.</div></div>';
+  html += '<input class="rb-input" type="number" min="1" max="99" step="1" id="rb-current-week" aria-describedby="rb-week-help" value="'+NZCFLVisitRules.current(DB)+'"></div>';
 
-  html += '<div class="rb-card" style="padding:14px 20px;margin-bottom:14px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><label for="rb-current-week" class="rb-h" style="font-size:16px;">Current week</label><input class="rb-input" type="number" min="1" max="99" step="1" id="rb-current-week" value="'+NZCFLVisitRules.current(DB)+'" style="width:76px;max-width:100%;box-sizing:border-box;padding:6px 10px;"></div><p style="font-size:12px;color:var(--slate);line-height:1.4;margin:8px 0 0;">Enter the upcoming game week (1 before Week 1, 12 before Week 12). Earlier campus visits cannot be added or edited. Save settings to apply.</p></div>';
-  html += '<div class="rb-card" style="padding:24px;">';
-  html += '<div class="rb-h" style="font-size:18px;margin-bottom:10px;">Recruiting stage</div>';
-  html += '<div class="rb-segmented" role="group" aria-label="Recruiting stage" style="margin-bottom:16px;">';
+  html += '<section class="rb-card rb-settings-wide"><div class="rb-settings-grid">';
+  html += '<div><div class="rb-h">Recruiting stage</div>';
+  html += '<div class="rb-settings-note">' + (canUseDangerZone() ? 'Switching stages clears the current class, board and offers.' : 'Only commissioners can change the recruiting stage.') + '</div>';
+  html += '<div class="rb-segmented" role="group" aria-label="Recruiting stage">';
   Object.keys(RECRUITING_STAGES).forEach(function(key){
     html += '<button type="button" aria-pressed="' + (stage === key) + '" data-recruiting-stage="' + escapeHtml(key) + '"' + (!canUseDangerZone() ? ' disabled' : '') + '>' + escapeHtml(RECRUITING_STAGES[key].label) + '</button>';
   });
-  html += '</div>';
-  html += '<div class="rb-h" style="font-size:18px;margin-bottom:14px;">' + escapeHtml(stageConfig.setupLabel) + '</div>';
-  html += '<div class="rb-stat" style="font-size:12px;color:var(--slate);margin-bottom:12px;">' + (stageConfig.usesDefaultClass ? 'Default: ' + escapeHtml(DEFAULT_CLASS_NAME) : (stage === 'transfer' ? 'Upload the transfer PDF, review the extracted players, then open the board.' : 'Upload this stage&apos;s player CSV before opening the board.')) + '</div>';
+  html += '</div></div>';
+  html += '<div><div class="rb-h">' + escapeHtml(stageConfig.setupLabel) + '</div>';
+  html += '<div class="rb-settings-note">' + (stageConfig.usesDefaultClass ? 'Default: ' + escapeHtml(DEFAULT_CLASS_NAME) : (stage === 'transfer' ? 'Upload the transfer PDF, review the extracted players, then open the board.' : 'Upload this stage&apos;s player CSV before opening the board.')) + '</div>';
   html += '<input class="rb-file-input" type="file" id="rb-class-file" accept="' + (stage === 'transfer' ? '.pdf,application/pdf' : '.csv,text/csv') + '"' + (UI.transferLoading ? ' disabled' : '') + ' />';
   html += '<label class="rb-file-label" for="rb-class-file">Upload class file</label>';
   html += '<span class="rb-stat" style="font-size:12px;color:var(--slate);margin-left:10px;">' + escapeHtml(UI.classFileName || (DB.fullRoster.length ? (stageConfig.usesDefaultClass && DB.defaultClassLoaded ? DEFAULT_CLASS_NAME : stageConfig.label + (stage === 'transfer' ? ' PDF' : ' CSV')) : 'No file selected')) + '</span>';
-  if (stage === 'transfer') html += renderTransferImportPreview();
+  html += '</div>';
   if (stage === 'cpr') html += '<div class="rb-cpr-export"><div class="rb-h" style="font-size:15px;">Player history</div><p>Upload the league .json or .json.gz export to add previous team and eligibility.</p><input type="file" class="rb-file-input" id="rb-cpr-export" accept=".json,.gz,application/json,application/gzip"' + (!DB.fullRoster.length || UI.cprMetadataLoading ? ' disabled' : '') + ' /><label class="rb-file-label" for="rb-cpr-export">Upload league export</label>' + (!DB.fullRoster.length ? '<p>Load the CPR CSV first.</p>' : '') + (UI.cprMetadataStatus ? '<p role="status">' + escapeHtml(UI.cprMetadataStatus) + '</p>' : '') + '</div>';
   if (stage === 'cpr') html += '<div class="rb-cpr-export"><div class="rb-h" style="font-size:15px;">Scholarship history</div><p>Link the scholarship sheet after importing the league export. “On Scholly?” (column O) marks scholarship recruits and creates their threads, even below the rating cutoff.</p><input class="rb-input" id="rb-scholarship-source" aria-label="Scholarship Google Sheet" value="' + escapeHtml(DB.scholarshipSource?.url || 'https://docs.google.com/spreadsheets/d/1K39AsZ2AqAh2hjxDGT7XTm2WrAnACsJcfDcZNlmmTAA/edit') + '" /><button class="rb-btn" id="rb-scholarship-refresh"' + (UI.scholarshipLoading || UI.cprMetadataLoading || !DB.fullRoster.length ? ' disabled' : '') + '>Read scholarship history</button>' + (DB.scholarshipSource ? '<p>Saved source: class ' + DB.scholarshipSource.season + '</p>' : '') + (UI.scholarshipStatus ? '<p role="status">' + escapeHtml(UI.scholarshipStatus) + '</p>' : '') + '</div>';
 
-  if (UI.classError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.classError) + '</div>';
   html += '</div>';
-
+  if (stage === 'transfer') html += renderTransferImportPreview();
+  if (UI.classError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.classError) + '</div>';
   if (DB.fullRoster.length && (!DB.wave1Released || !DB.wave2Released)){
     const maxRank = DB.fullRoster[DB.fullRoster.length - 1].rank;
-    html += '<div class="rb-card" style="padding:20px 24px;margin-top:14px;">';
-    html += '<div class="rb-stat" style="font-size:12px;color:var(--slate);margin-bottom:12px;">' + (stage === 'transfer' ? DB.fullRoster.length + ' transfers loaded in document order' : DB.fullRoster.length + ' prospects loaded, ranked #1&ndash;#' + maxRank) + '</div>';
-    html += '<div style="display:flex;gap:10px;flex-wrap:wrap;">';
+    html += '<div class="rb-settings-row rb-settings-release">';
+    html += '<div class="rb-settings-note">' + (stage === 'transfer' ? DB.fullRoster.length + ' transfers loaded in document order' : DB.fullRoster.length + ' prospects loaded, ranked #1&ndash;#' + maxRank) + '</div>';
+    html += '<div class="rb-settings-actions">';
     if (stageConfig.usesWaves){
       if (!DB.wave1Released) html += '<button class="rb-btn rb-btn-gold" id="rb-release-1">Open class (#1&ndash;500)</button>';
       if (!DB.wave2Released) html += '<button class="rb-btn" id="rb-release-2">Open the rest (#501&ndash;' + maxRank + ')</button>';
@@ -6425,12 +6427,14 @@ function renderClassSetup(){
     }
     html += '</div></div>';
   }
-  html += '<div class="rb-card" style="padding:20px 24px;margin-top:14px;">';
-  html += '<div class="rb-h" style="font-size:16px;margin-bottom:12px;">Commit Tracking</div>';
+  html += '</section>';
+
+  html += '<div class="rb-card">';
+  html += '<div class="rb-h">Commit Tracking</div>';
   if (stage === 'hs') {
   if (DB.commitSheetUrl && !UI.commitEditing){
-    html += '<div style="border:1px solid var(--hairline);border-radius:8px;background:var(--panel-alt);padding:10px 12px;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">';
-    html += '<span class="rb-stat" style="font-size:12px;color:var(--slate);max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(DB.commitSheetUrl) + '</span>';
+    html += '<div class="rb-commit-sheet">';
+    html += '<span class="rb-settings-note">' + escapeHtml(DB.commitSheetUrl) + '</span>';
     html += '<button class="rb-btn" id="rb-change-commit-sheet">Change sheet</button>';
     html += '</div>';
   } else {
@@ -6471,9 +6475,9 @@ function renderClassSetup(){
 
   const backup = UI.backupStatus || {};
   const backupConfigured = !!(UI.backupStatus && backup.configured);
-  html += '<div class="rb-card" style="padding:20px 24px;margin-top:14px;">';
-  html += '<div class="rb-h" style="font-size:16px;margin-bottom:8px;">Backup</div>';
-  html += '<div class="rb-stat" style="font-size:12px;color:var(--slate);margin-bottom:12px;">Overwrites one latest JSON snapshot and one latest offers CSV in GitHub.</div>';
+  html += '<div class="rb-card rb-settings-tools">';
+  html += '<div class="rb-h">Backup</div>';
+  html += '<div class="rb-settings-note">Each backup replaces the latest JSON snapshot and offers CSV on GitHub.</div>';
   if (!UI.backupStatus){
     html += '<div class="rb-settings-status" style="margin-bottom:12px;">CHECKING</div>';
   } else if (!backup.configured){
@@ -6485,7 +6489,7 @@ function renderClassSetup(){
     html += '<div style="font-size:13px;color:' + (backup.ok ? 'var(--gold)' : 'var(--slate)') + ';margin-bottom:6px;">' + escapeHtml(statusText) + '</div>';
     html += '<div class="rb-stat" style="font-size:11px;color:var(--slate);margin-bottom:12px;">' + escapeHtml((backup.repo || '') + (backup.csvPath ? ' / ' + backup.csvPath : '')) + '</div>';
   }
-  html += '<div style="display:flex;gap:10px;flex-wrap:wrap;">';
+  html += '<div class="rb-settings-actions">';
   html += '<button class="rb-btn ' + (backupConfigured ? 'rb-btn-gold' : '') + '" id="rb-run-backup" ' + (UI.backingUp || !backupConfigured ? 'disabled' : '') + '>' + (UI.backingUp ? 'Backing up...' : 'Run backup now') + '</button>';
   html += '<button class="rb-btn" id="rb-refresh-backup">Refresh status</button>';
   html += '</div>';
@@ -6493,34 +6497,40 @@ function renderClassSetup(){
   if (backup.configured && backup.error && !UI.backupError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(backup.error) + '</div>';
   html += '</div>';
 
-  html += '<div class="rb-card" style="padding:20px 24px;margin-top:14px;">';
-  html += '<div class="rb-h" style="font-size:16px;margin-bottom:12px;">Team Branding</div>';
-  html += '<p style="font-size:12px;color:var(--slate);margin:0 0 12px;">Only update when logos change or teams move up from FCS.</p>';
-  html += '<div class="rb-stat" style="font-size:12px;color:var(--slate);margin-bottom:12px;">' + escapeHtml((window.NZCFL_TEAM_BRANDS || []).filter(brand=>!NZCFLTeamStatus.isContracted(brand.region)).length) + ' default teams loaded.</div>';
-  html += '<input class="rb-file-input" type="file" id="rb-branding-file" accept=".json,.gz,application/json" />';
+  html += '<div class="rb-card rb-settings-tools">';
+  html += '<div class="rb-h">Archive Center</div>';
+  html += '<div class="rb-settings-note">Browse the last 20 seasons or export commitments and promises.</div>';
+  if(canUseDangerZone())html+='<div class="rb-archive-season-row"><label for="rb-archive-season">Recruiting season</label><input class="rb-input" id="rb-archive-season" type="number" min="1900" max="9999" step="1" required placeholder="Season" aria-describedby="rb-archive-season-help" value="'+escapeHtml(archiveSeasonValue())+'"'+(UI.archiveSaving?' disabled':'')+'></div><p id="rb-archive-season-help" style="font-size:12px;color:var(--slate);margin:6px 0 14px;">Use the in-game season. This fills in automatically when the roster includes it.</p>';
+  html += '<div class="rb-settings-actions"><a class="rb-btn" href="/archives.html">Browse archives</a>';
+  if(canUseDangerZone())html+='<button class="rb-btn" id="rb-archive-cycle"'+(UI.archiveSaving?' disabled':'')+'>'+(UI.archiveSaving?'Archiving…':'Archive current cycle')+'</button>';
+  html += '<button class="rb-btn rb-btn-gold" id="rb-export-promise-archive">Export promises CSV</button>';
+  html += '</div>';
+  if (UI.archiveStatus) html += '<p role="status">' + escapeHtml(UI.archiveStatus) + '</p>';
+  html += '</div>';
+
+  html += '<div class="rb-card rb-settings-tools' + (canUseDangerZone() ? '' : ' rb-settings-wide') + '">';
+  html += '<div class="rb-h">Team Branding</div>';
+  html += '<p class="rb-settings-note">Only update when logos change or teams move up from FCS.</p>';
+  html += '<div class="rb-settings-note">' + escapeHtml((window.NZCFL_TEAM_BRANDS || []).filter(brand=>!NZCFLTeamStatus.isContracted(brand.region)).length) + ' default teams loaded.</div>';
+  html += '<div class="rb-settings-actions"><input class="rb-file-input" type="file" id="rb-branding-file" accept=".json,.gz,application/json" />';
   html += '<label class="rb-file-label" for="rb-branding-file">Import branding update</label>';
-  if (UI.brandingFileName) html += '<span class="rb-stat" style="font-size:12px;color:var(--slate);margin-left:10px;">' + escapeHtml(UI.brandingFileName) + '</span>';
+  if (UI.brandingFileName) html += '<span class="rb-settings-note">' + escapeHtml(UI.brandingFileName) + '</span>';
+  html += '</div>';
   if (UI.brandingStatus) html += '<div style="font-size:12px;color:var(--gold);margin-top:8px;">' + escapeHtml(UI.brandingStatus) + '</div>';
   if (UI.brandingError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.brandingError) + '</div>';
   html += '</div>';
-  html += '<div class="rb-card" style="padding:20px 24px;margin-top:14px;">';
-  html += '<div class="rb-h" style="font-size:16px;margin-bottom:8px;">Archive Center</div>';
-  html += '<div class="rb-stat" style="font-size:12px;color:var(--slate);margin-bottom:12px;">Browse past cycles or export committed players and promises. Latest 20 seasons retained.</div>';
-  if(canUseDangerZone())html+='<label for="rb-archive-season" style="display:block;margin-bottom:6px;">Recruiting season</label><input class="rb-input" id="rb-archive-season" type="number" min="1900" max="9999" step="1" required placeholder="League season" aria-describedby="rb-archive-season-help" value="'+escapeHtml(archiveSeasonValue())+'"'+(UI.archiveSaving?' disabled':'')+' style="max-width:180px;"><p id="rb-archive-season-help" style="font-size:12px;color:var(--slate);margin:6px 0 14px;">Use the in-game season for this recruiting class, not the calendar year. Filled automatically when the roster includes it.</p>';
-  html += '<div style="display:flex;gap:10px;flex-wrap:wrap;"><a class="rb-btn" href="/archives.html">Browse archives</a>';
-  if(canUseDangerZone())html+='<button class="rb-btn" id="rb-archive-cycle"'+(UI.archiveSaving?' disabled':'')+'>'+(UI.archiveSaving?'Archiving…':'Archive current cycle')+'</button>';
-  html += '<button class="rb-btn rb-btn-gold" id="rb-export-promise-archive">Export promises CSV</button>';
-  html+='</div><p role="status">'+escapeHtml(UI.archiveStatus || '')+'</p>';
-  html += '</div>';
   if (canUseDangerZone()){
-    html += '<div class="rb-card" style="padding:20px 24px;margin-top:14px;border-color:#6F1D1B;">';
-    html += '<div class="rb-h" style="font-size:14px;margin-bottom:12px;color:#FFF2F1;">Danger Zone</div>';
-    html += '<div style="display:flex;gap:10px;flex-wrap:wrap;">';
+    html += '<div class="rb-card rb-settings-tools rb-settings-danger">';
+    html += '<div class="rb-h">Danger Zone</div>';
+    html += '<p class="rb-settings-note">Both resets clear all offers. Resetting the class also removes the recruiting boards.</p>';
+    html += '<p class="rb-settings-note">Each reset requires ' + REQUIRED_DANGER_APPROVALS + ' commissioner approvals.</p>';
+    html += '<div class="rb-settings-actions">';
     html += '<button class="rb-btn rb-btn-danger" data-reset-request="offers">Reset all offers</button>';
     html += '<button class="rb-btn rb-btn-danger" data-reset-request="class">Reset class file</button>';
     html += '</div>';
     html += '</div>';
   }
+  html += '</div>';
   return '<fieldset class="rb-settings-fields"' + (settingsSaving ? ' disabled' : '') + '>' + html + saveControl + '</fieldset>';
 }
 

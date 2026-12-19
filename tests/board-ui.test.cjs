@@ -1183,6 +1183,23 @@ test('hidden transfer offer filters cannot hide players using selections left ov
  }
 });
 
+test('Settings and Mod Log keep the shared title and subtitle rows', () => {
+  const {app,elements} = harness();
+  app.setReady();
+  app.setSession({team:'Michigan State',accessLevel:'commissioner',discordId:'admin'});
+  app.UI.view = 'setup';
+  for (const [stage,label] of [['hs','High School'],['transfer','Transfer'],['cpr','CPR']]) {
+    app.DB.recruitingStage = stage;
+    assert.ok(app.renderClassSetup().includes('<h1>Settings</h1><div class="rb-page-subtitle">'+label+' recruiting</div>'));
+  }
+  app.UI.view = 'modlog';
+  app.UI.modLogLoaded = true;
+  app.render();
+  const html = elements['rb-app'].innerHTML;
+  assert.match(html, /<h1>Mod Log<\/h1><div class="rb-page-subtitle">[^<]+<\/div>/);
+  assert.match(html, /id="rb-refresh-mod-log"/);
+});
+
 test('settings save enables for drafts and discard restores the saved settings', () => {
   const {app,elements} = harness();
   app.setSession({accessLevel:'commissioner'});
