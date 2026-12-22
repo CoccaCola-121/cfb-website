@@ -1,7 +1,7 @@
 import { getCurrentUser, json } from '../../_lib/auth.js';
 import { queueLeagueBackup } from '../../_lib/backup.js';
-import { rescindOffersForTeams } from '../../_lib/league-state.js';
-import { findTeam, readTeamClaim, writeTeamClaim } from '../../_lib/teams-util.js';
+import { rescindOnTakeover } from '../../_lib/league-state.js';
+import { findTeam, readTeamClaim, teamKey, writeTeamClaim } from '../../_lib/teams-util.js';
 
 export async function onRequestPost({ request, env, waitUntil }) {
   const user = await getCurrentUser(request, env);
@@ -10,16 +10,15 @@ export async function onRequestPost({ request, env, waitUntil }) {
   const team = await findTeam(env, body.team, {coachable:true});
   if (!team) return json({ ok: false, error: 'That team is not available.' }, { status: 400 });
 
-  if (user.team && user.team !== team.region) {
+  if (user.team && teamKey(user.team) !== teamKey(team.region)) {
     return json({ ok: false, error: `Your account is already linked to ${user.team}.` }, { status: 409 });
   }
   const claim = await readTeamClaim(env, team.region);
   if (claim && claim.discordId !== user.discordId) {
     return json({ ok: false, error: `${team.region} is already linked to another Discord account.` }, { status: 409 });
   }
-  const takeover = !claim;
   let rescinds;
-  try{rescinds=await rescindOffersForTeams(env,takeover?[team.region]:[]);}
+  try { rescinds = await rescindOnTakeover(env, team.region, user, claim); }
   catch{return json({ok:false,error:'The coaching change could not be saved. No account was linked; please retry.'},{status:503});}
 
   user.team = team.region;

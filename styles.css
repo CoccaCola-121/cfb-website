@@ -12,11 +12,11 @@
   --gold: #efc55c;
   --gold-dim: #8A7222;
   --turf: #4C8058;
-  --alert: #D2564C;
+  --alert: #ff9189;
   --chalk: #F2F2F0;
   --slate: #aab0b9;
   --accent: #cb303e;
-  --accent-hover: #E44750;
+  --accent-hover: #d73545;
   font-family: var(--ui);
   background: var(--ink);
   color: var(--chalk);
@@ -60,7 +60,7 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
 .rb-back-top:hover { color:var(--gold); border-color:var(--gold-dim); }
 .rb-back-top-visible { opacity:1; pointer-events:auto; visibility:visible; transform:none; }
 .rb-root:has([aria-modal="true"]) .rb-back-top { visibility:hidden; }
-.rb-root:has(.rb-settings-fields:disabled, #rb-save-settings:enabled, .rb-settings-save p) .rb-back-top { bottom:calc(88px + env(safe-area-inset-bottom)); }
+.rb-root:has(.rb-settings-fields:disabled, #rb-save-settings:enabled, .rb-settings-save p, .rb-team-save) .rb-back-top { bottom:calc(88px + env(safe-area-inset-bottom)); }
 .rb-card { background:var(--panel); border:1px solid var(--hairline); border-radius:var(--card-radius); }
 .rb-input, .rb-textarea {
   font-family: var(--ui); background: var(--ink); color: var(--chalk);
@@ -74,8 +74,8 @@ select.rb-input {
 }
 @media(forced-colors:active) { select.rb-input { appearance:auto; background-image:none; } }
 @media(max-width:760px){ .rb-input, .rb-textarea { font-size:16px; } }
-.rb-input:focus, .rb-textarea:focus { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
-.rb-root :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.rb-input:focus, .rb-textarea:focus { outline: 2px solid var(--gold); outline-offset: 2px; border-color: var(--gold); }
+.rb-root :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .rb-input::placeholder, .rb-textarea::placeholder { color: var(--slate); opacity: 1; }
 .rb-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .rb-file-label {
@@ -88,6 +88,12 @@ select.rb-input {
 .rb-btn-danger { background: #6F1D1B; color: #FFF2F1; border-color: #B33A32; }
 .rb-btn-danger:hover { background: #8D2723; border-color: #D2564C; }
 .rb-offer-summary::-webkit-details-marker { display: none; }
+.rb-team-offer-summary { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:14px; align-items:center; list-style:none; cursor:pointer; }
+.rb-team-offer-meta { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.rb-team-offer-meta:empty { display:none; }
+.rb-offer-expand { color:var(--slate); }
+.rb-offer-expand .rb-icon { width:16px; height:16px; }
+details[open] > summary .rb-offer-expand { transform:rotate(90deg); }
 .rb-star { color: var(--gold); }
 .rb-star-empty { color: #53565A; }
 .rb-scrollbar::-webkit-scrollbar { width: 8px; }
@@ -200,7 +206,7 @@ select.rb-input {
   border-color: rgba(210,86,76,0.54);
   background: rgba(111,29,27,0.42);
 }
-.rb-toggle input:focus-visible + .rb-switch-track { outline:2px solid var(--accent-hover); outline-offset:3px; }
+.rb-toggle input:focus-visible + .rb-switch-track { outline:2px solid var(--gold); outline-offset:3px; }
 .rb-toggle input:disabled + .rb-switch-track { opacity:.55; cursor:default; }
 .rb-mobile-only { display: none; }
 .rb-my-offer-summary-grid {
@@ -231,12 +237,29 @@ select.rb-input {
   min-height: 40px;
 }
 .rb-team-identity { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; }
+.rb-team-identity a { color:inherit; font-weight:700; text-decoration:none; }
+.rb-team-identity a:hover { text-decoration:underline; text-underline-offset:3px; }
 .rb-team-identity .rb-top-rank { color:var(--gold); border-color:#eec15070; background:#332e24; }
 .rb-ranking-details, #rb-ranking-status { color:var(--slate); font-size:12px; font-variant-numeric:tabular-nums; }
 .rb-ranking-details { min-height:18px; }
 .rb-team-card-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; flex-wrap: wrap; min-height: 40px; }
 .rb-team-card-actions .rb-btn { min-height: 36px; padding: 7px 12px; line-height: 1.4; }
-.rb-team-card-actions .rb-input { height: 36px; }
+.rb-team-card-actions .rb-input { height:36px; width:auto; min-width:132px; padding-block:6px; font-size:13px; }
+.rb-team-save {
+  position:sticky; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:3;
+  display:flex; gap:8px; justify-content:center; align-self:center; flex-wrap:wrap;
+  padding:10px; border-color:#575f6b;
+}
+#rb-team-empty { padding:28px; text-align:center; color:var(--slate); }
+#rb-team-dialog {
+  width:min(460px, 92vw); max-height:90vh; max-height:90dvh; padding:20px;
+  overflow:auto; overscroll-behavior:contain; color:var(--chalk); overflow-wrap:anywhere;
+}
+#rb-team-dialog::backdrop { background:rgb(0 0 0 / 68%); }
+#rb-team-dialog-title { margin:0 0 6px; font-size:22px; }
+#rb-team-dialog .rb-auto-note { font-size:13px; }
+button.rb-coach-pill { cursor:pointer; }
+button.rb-coach-pill:hover { border-color:var(--slate); }
 .rb-team-unlinked { color: var(--slate); font-size: 12px; }
 .rb-coach-pill {
   display: inline-block;
@@ -334,7 +357,11 @@ select.rb-input {
 .rb-nav-link:hover { color: var(--chalk); }
 .rb-nav-link[aria-current="page"] { color: var(--chalk); }
 .rb-nav-link[aria-current="page"]::after { content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: var(--accent); }
-.rb-nav-link:focus-visible { outline-offset: -4px; }
+.rb-root .rb-nav-link:focus-visible { outline-offset: -3px; }
+@media (min-width:721px) and (max-width:900px) {
+  .rb-root:not(.rb-entry) { padding-inline:24px; }
+  .rb-nav-actions { gap:14px; }
+}
 .rb-team-picker { position: relative; }
 .rb-team-results {
   position: absolute;
@@ -388,7 +415,8 @@ select.rb-input {
   transition: opacity .15s, border-color .15s, background .15s;
 }
 .rb-position-count:hover { border-color: var(--gold-dim); }
-.rb-position-count-muted { opacity: 0.38; background: var(--ink); }
+.rb-position-count-muted { background:var(--ink); border-style:dashed; }
+.rb-position-count-muted :is(strong,span) { color:var(--slate); font-weight:500; }
 .rb-position-count-action {
   color: var(--chalk);
   font-size: 12px;
@@ -422,10 +450,10 @@ select.rb-input {
   .rb-team-card-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .rb-team-card-actions { min-height: 28px; justify-content: flex-start; }
   .rb-commit-override-grid { grid-template-columns: minmax(0, 1fr); }
-  .rb-coach-pill { min-width: 0; max-width: 100%; min-height: 28px; padding: 6px 10px; font-size: 12px; justify-content: flex-start; }
+  .rb-coach-pill { min-width:0; max-width:100%; min-height:36px; padding:8px 10px; font-size:12px; justify-content:flex-start; }
+  .rb-input[type="search"]::placeholder { font-size:14px; }
   .rb-values-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 6px; }
-  .rb-offer-block-header { display: grid !important; grid-template-columns: 1fr !important; gap: 9px !important; }
-  .rb-offer-visit-wrap { display: grid !important; grid-template-columns: max-content minmax(0, 1fr); gap: 7px !important; width: 100%; overflow: visible !important; }
+  .rb-position-count { min-height:36px; align-items:center; }
   .rb-visit-badge { width: 100%; min-height: 34px; display: flex !important; align-items: center; justify-content: center; text-align: center; line-height: 1.2; white-space: normal !important; padding: 7px 8px !important; }
   .rb-visit-badge-coach { width: auto; min-width: 118px; }
   .rb-visit-badge-campus { grid-column: auto / span 1; }
@@ -473,6 +501,7 @@ select.rb-input {
 .rb-login-cta > span { flex: 1; text-align: left; }
 .rb-login-cta:hover { background:var(--accent-hover); border-color:var(--accent-hover); }
 .rb-login-cta > .rb-icon:last-child { width: 18px; flex-basis: 18px; }
+.rb-login-history { width:100%; margin-top:10px; }
 .rb-login-hint { color: var(--slate); font-size: 13px; line-height: 1.7; margin: 16px 0 0; }
 .rb-login-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--hairline); padding-top: 20px; color: var(--slate); font-size: 12px; }
 .rb-connected-account { display: flex; align-items: center; gap: 12px; padding: 14px 0; margin-bottom: 24px; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); font-size: 14px; }
@@ -525,7 +554,7 @@ select.rb-input {
 }
 .rb-team-emblem:empty::before { content:attr(data-initials); color:var(--chalk); font:500 10px/1 var(--display); }
 .rb-board-search { display: flex; align-items: center; gap: 12px; padding: 0 16px; margin-bottom: 14px; border: 1px solid var(--hairline); border-radius:var(--control-radius); background:var(--panel); color:var(--slate); }
-.rb-board-search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rb-board-search:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
 .rb-board-search .rb-input { background: transparent; border: 0; outline: none; padding: 11px 0; min-width: 0; }
 .rb-boot { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; border-top: 5px solid var(--accent); padding: 36px clamp(24px, 5vw, 80px) 24px; }
 .rb-boot-masthead { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--hairline); padding-bottom: 28px; }
@@ -545,16 +574,12 @@ select.rb-input {
 }
 @media (max-width: 720px) {
   .rb-root { padding: 24px 20px 40px; }
-  .rb-nav-shell { margin-bottom: 28px; }
-  .rb-nav-top { gap: 12px; padding-bottom: 20px; flex-wrap:nowrap; }
+  .rb-nav-shell { margin-bottom: 18px; }
+  .rb-nav-top { gap: 12px; padding-bottom: 12px; flex-wrap:nowrap; }
   .rb-nav-team { padding-inline:5px 9px; gap:6px; }
   .rb-nav-team strong { font-size: 15px; }
-  /* Leave the native iOS scroll indicator its own space below the active tab. */
-  .rb-nav-actions {
-    gap:18px; padding-bottom:7px; margin-bottom:-6px; border-bottom:0;
-    background:linear-gradient(var(--hairline),var(--hairline)) left bottom 6px / 100% 1px no-repeat;
-  }
-  .rb-nav-link { padding: 12px 0 14px; }
+  .rb-nav-actions { gap:12px; justify-content:space-between; }
+  .rb-nav-link { font-size:13px; padding:12px 0; min-height:44px; text-align:center; }
   .rb-page-heading { gap:10px; padding:14px 16px; }
   .rb-page-heading h1, .rb-profile-card .rb-h { font-size:24px; }
   .rb-page-count { font-size: 12px; }
@@ -570,6 +595,12 @@ select.rb-input {
   .rb-boot { padding: 24px; }
   .rb-boot-masthead > .rb-eyebrow { display: none; }
 }
+/* Keep all six coach destinations (eight for moderators) in view on phones. */
+@media (max-width:600px) {
+  .rb-nav-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; }
+  .rb-nav-actions:has([data-nav="setup"]) { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .rb-nav-link[aria-current="page"] { background:var(--panel); font-weight:600; }
+}
 @media(max-width:480px) {
   .rb-nav-logout { width:42px; flex:none; padding:0; }
   .rb-nav-logout span { display:none; }
@@ -581,8 +612,6 @@ select.rb-input {
   .rb-nav-brand img { width:32px; height:32px; }
   .rb-nav-brand .rb-brand-name { font-size:23px; }
   .rb-nav-team { gap:5px; padding-inline:4px 7px; }
-  .rb-nav-actions { gap:14px; }
-  .rb-nav-link { font-size:13px; }
 }
 @media (min-width: 1600px) {
   .rb-home-hero { padding-left: max(88px, calc((100vw - 1424px) / 2)); }
@@ -595,11 +624,15 @@ select.rb-input {
 }
 @media (max-width: 680px) {
   .rb-root.rb-entry { padding: 0; }
-  .rb-home { grid-template-columns: minmax(0, 1fr); grid-template-rows: 2fr 1fr; background: #171819; }
+  .rb-home { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; background: #171819; }
   .rb-home-hero { padding: 24px; }
   .rb-home-hero::before { inset: 0; background-position: center 45%; opacity: .7; }
   .rb-home-hero::after { background: linear-gradient(90deg, rgba(23,24,25,.97), rgba(23,24,25,.75) 52%, rgba(23,24,25,.4)), linear-gradient(0deg, rgba(23,24,25,.7), transparent 65%); }
-  .rb-home-editorial { padding: 56px 0 32px; margin: auto 0; }
+  .rb-home-editorial { padding: 32px 0 16px; margin: auto 0; }
+  .rb-home:has(.rb-connected-account) .rb-home-editorial { display:none; }
+  .rb-home:has(.rb-connected-account) .rb-home-hero { justify-content:center; }
+  .rb-home:has(.rb-connected-account) { grid-template-rows:auto 1fr; }
+  .rb-home:has(.rb-connected-account) .rb-home-login { justify-content:space-between; gap:16px; }
   .rb-editorial-rule, .rb-home-editorial > .rb-eyebrow, .rb-home-copy, .rb-home-colophon { display: none; }
   .rb-home-title { font-size: clamp(38px, 9vw, 60px); }
   .rb-home-title br { display: none; }
@@ -644,19 +677,15 @@ select.rb-input {
   .rb-my-offer-meta > strong { min-width: 0; }
   .rb-my-offer-summary-grid .rb-my-offer-actions { display: none !important; }
   details[open] > .rb-my-offer-summary-grid .rb-my-offer-actions { display: flex !important; grid-column: 1 / -1; grid-row: 2; justify-content: flex-start !important; gap: 8px !important; padding-top: 10px; border-top: 1px solid var(--hairline); }
-  .rb-offer-expand { grid-column: 2; grid-row: 1; color: var(--slate); }
-  .rb-offer-expand .rb-icon { width: 16px; height: 16px; }
-  details[open] > summary .rb-offer-expand { transform: rotate(90deg); }
+  .rb-offer-expand { grid-column:2; grid-row:1; }
   .rb-my-offer-summary-grid .rb-my-offer-visits { gap: 4px !important; }
   .rb-my-offer-summary-grid .rb-visit-badge { border-color: transparent; background: transparent !important; padding: 0 6px 0 0 !important; min-height: 18px; color: var(--slate) !important; }
   .rb-my-offer-actions .rb-btn { flex: 0 0 auto; padding: 8px 12px; min-height: 36px; font-size: 12px; }
-  .rb-my-offer-visits, .rb-offer-visit-wrap { display: flex !important; flex-wrap: wrap !important; gap: 5px !important; width: auto; }
+  .rb-my-offer-visits { display: flex !important; flex-wrap: wrap !important; gap: 5px !important; width: auto; }
   .rb-my-offer-visits:empty { display: none !important; }
   .rb-my-offer-visits .rb-tag, .rb-visit-badge { width: auto; min-width: 0; min-height: 24px; padding: 4px 6px !important; font-size: 11px; text-align: left; }
-  .rb-offer-block-header { display: flex !important; flex-wrap: wrap !important; gap: 5px 10px !important; }
-  .rb-offer-block-header > span:first-child { overflow-wrap: anywhere; }
-  .rb-team-offer-summary { grid-template-columns: minmax(0, 1fr) !important; gap: 6px !important; }
-  .rb-team-offer-summary > span:last-child { justify-content: flex-start !important; flex-wrap: wrap; }
+  .rb-team-offer-summary { grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+  .rb-team-offer-meta { grid-row:2; grid-column:1 / -1; }
   .rb-commit-promises { display: none !important; }
   .rb-commit-expand { font-size: 11px; color: var(--slate); white-space: nowrap; }
   [data-my-commit-card] > details > summary > div { flex-wrap: nowrap !important; gap: 6px !important; min-height: 28px; }
@@ -994,14 +1023,30 @@ html { scrollbar-gutter: stable; }
 .rb-my-offer-visits:empty { display:none !important; }
 .rb-my-offer-meta > span:empty { display:none; }
 
-.rb-branded-offer { background:var(--panel-alt); border:1px solid var(--offer-team-color); border-left-width:4px; border-radius:8px; }
-.rb-offer-team-title { display:flex; align-items:center; gap:10px; min-width:0; }
-.rb-offer-team-title strong { font-size:14px; line-height:1.25; overflow-wrap:anywhere; }
-.rb-branded-offer > .rb-offer-block-header { padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid var(--hairline); }
+.rb-branded-offer { background:var(--panel-alt); border:1px solid var(--offer-team-color); border-radius:8px; padding:16px 20px; overflow-wrap:anywhere; }
+.rb-offer-block-header, .rb-offer-team-title, .rb-offer-visit-wrap { display:flex; align-items:center; flex-wrap:wrap; min-width:0; gap:8px; }
+.rb-offer-block-header { justify-content:space-between; gap:8px 16px; }
+.rb-offer-team-title strong { font-size:15px; line-height:1.25; }
+.rb-offer-visit-wrap .rb-stat, .rb-offer-reason { font-size:13px; color:var(--slate); }
+.rb-offer-reason { margin:8px 0; }
+.rb-branded-offer > .rb-offer-block-header { padding-bottom:12px; margin-bottom:16px; border-bottom:1px solid var(--hairline); }
+.rb-offer-content { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }
+.rb-offer-body { font-size:15px; line-height:1.65; max-width:78ch; white-space:pre-wrap; }
+.rb-offer-promises { border-top:1px solid var(--hairline); padding-top:12px; }
+.rb-offer-promises h3 { margin:0 0 12px; font:500 18px/1.25 var(--display); text-transform:uppercase; }
+.rb-offer-promise { font-size:14px; line-height:1.55; }
+.rb-offer-promise + .rb-offer-promise { margin-top:14px; }
+.rb-offer-promise .rb-stat { display:block; font-size:12px; font-weight:600; color:var(--gold); }
+.rb-offer-history { border-top:1px solid var(--hairline); margin-top:16px; }
+.rb-offer-history > summary { cursor:pointer; font-size:13px; color:var(--slate); padding:12px 0 4px; }
+@media(min-width:1000px) {
+  .rb-offer-content:has(.rb-offer-promises) { grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:32px; }
+  .rb-offer-promises { border:0; border-inline-start:1px solid var(--hairline); padding:0 0 0 24px; }
+}
 @media (max-width:720px) {
-  .rb-offer-team-title { gap:8px; }
-  .rb-offer-team-title strong { font-size:14px; }
-  .rb-branded-offer { padding:10px 12px !important; }
+  .rb-branded-offer { padding:12px; }
+  .rb-offer-body { font-size:14px; }
+  .rb-offer-visit-wrap .rb-stat { font-size:12px; }
 }
 .rb-settings-save button[hidden] { display:none; }
 
@@ -1106,14 +1151,10 @@ html { scrollbar-gutter: stable; }
 .rb-board-offer-rescinded > span { border-color:var(--alert) !important; }
 .rb-board-offer-rescinded img { opacity:.85; }
 
-.rb-rescinded-badge { display:inline-flex; padding:4px 7px; border:1px solid var(--alert); border-radius:4px; color:var(--alert); background:rgba(111,29,27,.12); font-size:10px; font-weight:600; white-space:nowrap; }
+.rb-rescinded-badge { display:inline-flex; padding:4px 7px; border:1px solid #b55d58; border-radius:4px; color:var(--alert); background:rgba(210,86,76,.09); font-size:12px; font-weight:600; }
 .rb-offer-rescinded { border-style:dashed; }
-.rb-offer-rescinded .rb-offer-body { opacity:.8; }
-.rb-offer-team-title { flex-wrap:wrap; }
+.rb-offer-rescinded .rb-offer-body { color:#c3cad3; }
 @media(max-width:720px) {
- .rb-offer-block-header { align-items:flex-start !important; }
- .rb-offer-visit-wrap { flex-wrap:wrap !important; overflow:visible !important; width:100%; }
- .rb-offer-visit-wrap .rb-stat { overflow-wrap:anywhere; }
  .rb-rescind-thresholds { grid-template-columns:minmax(0,1fr) !important; }
  .rb-rescind-thresholds .rb-input { width:100%; box-sizing:border-box; }
 }
@@ -1234,7 +1275,6 @@ html { scrollbar-gutter: stable; }
   }
 }
 
-.rb-rescinded-badge{color:var(--alert);border-color:var(--alert);background:rgba(210,86,76,.09);font-size:11px;}
 /* Applied conditional rules: compact summary, readable activity, separate actions. */
 .rb-rule-history{border:1px solid var(--hairline);border-radius:8px;padding:0;min-width:0;background:var(--panel);}
 .rb-rule-history>summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;font-size:13px;line-height:1.5;list-style:none;}
@@ -1257,6 +1297,9 @@ html { scrollbar-gutter: stable; }
 .rb-submit-open [data-submit-inert] { pointer-events:none; user-select:none; -webkit-user-select:none; }
 .rb-submit-open .rb-back-top { visibility:hidden; }
 #rb-submit-overlay { user-select:none; -webkit-user-select:none; }
+.rb-submit-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }
+.rb-submit-heading h2 { margin:0; font-size:21px; }
+.rb-submit-heading .rb-btn { width:42px; height:42px; display:grid; place-items:center; padding:0; }
 #rb-submit-dialog {
   user-select:text; -webkit-user-select:text; padding:24px; width:520px; max-width:calc(100vw - 24px);
   overscroll-behavior:contain;

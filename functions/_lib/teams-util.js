@@ -49,6 +49,13 @@ export async function writeTeamClaim(env, teamName, discordId) {
   await env.AUTH_KV.put(`team:${teamKey(teamName)}`, JSON.stringify({ team: teamName, discordId }));
 }
 
-export async function deleteTeamClaim(env, teamName) {
+export async function vacateTeam(env, teamName, discordId) {
+  // Keep the last coach separate from active claims. Older pitches may not
+  // carry an author ID, and a coach can return before anyone takes over.
+  await env.AUTH_KV.put(`last-coach:${teamKey(teamName)}`, JSON.stringify(discordId));
   await env.AUTH_KV.delete(`team:${teamKey(teamName)}`);
+}
+
+export async function readLastCoach(env, teamName) {
+  return env.AUTH_KV.get(`last-coach:${teamKey(teamName)}`, 'json');
 }

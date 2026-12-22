@@ -531,6 +531,37 @@ test('coached and uncoached teams share row sizing and retain commissioner contr
   assert.match(html, /No Discord linked/);
 });
 
+test('moderators can review, save or discard pending coach changes on mobile', () => {
+  const { app } = harness();
+  app.setSession({ team: 'Michigan State', accessLevel: 'moderator' });
+  app.UI.teamLinks = { hawaii: { team: 'Hawaii', discordId: 'coach-1', displayName: 'Coach' } };
+  const initial = app.renderTeamsPage();
+  assert.match(initial, /<button [^>]*aria-haspopup="dialog"[^>]*data-mobile-team-admin-team="Hawaii"/);
+  assert.doesNotMatch(initial, /id="rb-save-team-changes"/);
+  app.UI.teamPending.unlinks.hawaii = { team: 'Hawaii', discordId: 'coach-1' };
+  const pending = app.renderTeamsPage();
+  assert.match(pending, /1 unsaved team change/);
+  assert.match(pending, /Pending removal/);
+  assert.match(pending, /class="rb-card rb-team-save"><button class="rb-btn" id="rb-discard-team-changes"/);
+  assert.match(pending, /id="rb-save-team-changes">Save changes/);
+  app.UI.savingTeams = true;
+  const saving = app.renderTeamsPage();
+  assert.match(saving, /Saving changes/);
+  assert.doesNotMatch(saving, /id="rb-(save|discard)-team-changes"/);
+});
+
+test('team offers show the rescind before expansion and announce visible positions as selected', () => {
+  const { app } = harness();
+  app.UI.teamOffersTeam = 'Hawaii';
+  app.DB.offersByProspect.r2 = [{ id: 'o2', team: 'Hawaii', text: 'Scholarship', rescinded: true }];
+  const html = app.renderTeamOffers();
+  const summary = html.match(/<summary class="rb-offer-summary rb-team-offer-summary">(.*?)<\/summary>/)[1];
+  assert.match(summary, /rb-rescinded-badge">Rescinded/);
+  assert.match(html, /data-position-bucket="WR" aria-pressed="true"/);
+  app.UI.positionFilters['offers:hawaii'] = { WR: true };
+  assert.match(app.renderTeamOffers(), /data-position-bucket="WR" aria-pressed="false"/);
+});
+
 test('contracted schools stay off Teams and team selection even with stale coach links and branding overrides',()=>{
  const {app,context}=harness();
  app.UI.teamLinks={toledo:{team:'Toledo',discordId:'old'},princeton:{team:'Princeton',discordId:'another'}};
@@ -688,7 +719,7 @@ test('navigation keeps desktop labels and supplies compact mobile labels', () =>
   const html = app.renderNav();
   assert.match(html, /rb-desktop-only">My Offers<\/span><span class="rb-mobile-only">Offers/);
   assert.match(html, /rb-desktop-only">My Commits<\/span><span class="rb-mobile-only">Commits/);
-  assert.match(html, />Prospect Board<\/button>/);
+  assert.match(html, /rb-desktop-only">Prospect Board<\/span><span class="rb-mobile-only">Board/);
   assert.match(html, />Teams<\/button>/);
 });
 

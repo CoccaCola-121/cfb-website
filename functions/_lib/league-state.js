@@ -7,10 +7,12 @@ import {repairCprHomeStates} from './cpr-home-state-repair.js';
 import {addNovemberCprPlayers} from './cpr-november-additions.js';
 import {repairHsStorylines} from './hs-storyline-repair.js';
 import {transferSouthCarolinaCampusVisit} from './south-carolina-visit-transfer.js';
+import {repairHawaiiVacancy} from './hawaii-vacancy.js';
 import '../../cpr-rules.js';
 import '../../walkon-limit.js';
 import '../../transfer-rules.js';
-import { teamKey } from './teams-util.js';
+import { readLastCoach, teamKey } from './teams-util.js';
+import { offerCoachId } from './coach-history.js';
 
 export const STATE_KEY = 'league:state';
 
@@ -67,7 +69,9 @@ export async function readLeagueState(env) {
     // Apply exact, approved data corrections once, using the same CAS protection
     // as offer saves. Re-read to retain storageSnapshot for the caller's next save.
     for(let attempt=0;attempt<3;attempt++){
-      const repaired=repairHsCapacity(state) || refundWashingtonStateCampusVisits(state) || repairCprHomeStates(state) || addNovemberCprPlayers(state) || repairHsStorylines(state) || transferSouthCarolinaCampusVisit(state);
+      const repaired = repairHsCapacity(state) || refundWashingtonStateCampusVisits(state) ||
+        repairCprHomeStates(state) || addNovemberCprPlayers(state) || repairHsStorylines(state) ||
+        transferSouthCarolinaCampusVisit(state) || await repairHawaiiVacancy(env, state);
       if(!repaired)break;
       try{await writeTransactionalState(env.LEAGUE_DB,repaired,state);}
       catch(error){if(error.status!==409 || attempt===2)throw error;}
@@ -96,7 +100,15 @@ export async function writeLeagueState(env, state, previous = state) {
   return clean;
 }
 
-export async function rescindOffersForTeams(env, teamNames) {
+export async function rescindOnTakeover(env, team, user, claim) {
+  if (claim || teamKey(user.team) === teamKey(team)) return { rescindedOffers: 0 };
+  const ownIds = new Set([user.discordId, ...(user.coachHistoryIds || [])]);
+  const previous = await readLastCoach(env, team);
+  if (previous && ownIds.has(previous)) return { rescindedOffers: 0 };
+  return rescindOffersForTeams(env, [team], ownIds);
+}
+
+export async function rescindOffersForTeams(env, teamNames, ownIds = new Set()) {
   const targets = new Set(teamNames.map(teamKey).filter(Boolean));
   if (!targets.size) return { state: null, rescindedOffers: 0 };
   for(let attempt=0;attempt<16;attempt++){
@@ -111,6 +123,8 @@ export async function rescindOffersForTeams(env, teamNames) {
       if(!prospect || prospect.commitTeam)continue;
       for(const offer of offers){
         if(!offer || offer.rescinded || !targets.has(teamKey(offer.team)) || globalThis.NZCFLAutoCommits.invalidOffer(state,prospect,offer))continue;
+        // Also covers vacancies from before we recorded the departing coach.
+        if(ownIds.has(offerCoachId(offer)))continue;
         offer.rescinded=true;offer.rescindedAt=now;offer.rescindReason='Rescinded after coaching change.';
         rescindedOffers++;
       }

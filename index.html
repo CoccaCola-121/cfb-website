@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="/NZCFL.jpg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/fonts/fonts.css">
-<link rel="stylesheet" href="/styles.css?v=mod-filters" onerror="this.onerror=null;this.href='/styles.css?v=mod-filters-retry'">
+<link rel="stylesheet" href="/styles.css?v=offer-layout" onerror="this.onerror=null;this.href='/styles.css?v=offer-layout-retry'">
 </head>
 <body>
 
@@ -2335,9 +2335,9 @@ async function runAdminAccessLevelChange(discordId, accessLevel, options){
 function stageTeamUnlink(team){
   if (!team) return;
   const pending = UI.teamPending || { unlinks: {}, switches: {}, roles: {} };
-  pending.unlinks[teamKey(team)] = { team: team };
+  pending.unlinks[teamKey(team)] = { team, discordId: teamLinkForBrand(getTeamBranding(team))?.discordId || '' };
   UI.teamPending = pending;
-  UI.adminActionStatus = 'Unsaved team changes.';
+  UI.adminActionStatus = null;
   UI.adminActionError = null;
   render();
 }
@@ -2355,7 +2355,7 @@ function stageTeamSwitch(discordId, team){
   UI.teamChangeDiscordId = '';
   UI.teamChangeTeam = '';
   UI.teamAdminModal = null;
-  UI.adminActionStatus = 'Unsaved team changes.';
+  UI.adminActionStatus = null;
   UI.adminActionError = null;
   render();
 }
@@ -2376,10 +2376,12 @@ function openTeamAdminModal(team, discordId){
 }
 
 function closeTeamAdminModal(){
+  const id = UI.teamAdminModal?.discordId;
   UI.teamAdminModal = null;
   UI.teamChangeDiscordId = '';
   UI.teamChangeTeam = '';
   render();
+  if (id) document.querySelector('[data-mobile-team-admin-discord="' + cssEscape(id) + '"]')?.focus({preventScroll:true});
 }
 
 function stageAccessLevelChange(discordId, accessLevel){
@@ -2389,13 +2391,14 @@ function stageAccessLevelChange(discordId, accessLevel){
   const pending = UI.teamPending || { unlinks: {}, switches: {}, roles: {} };
   pending.roles[discordId] = { discordId: discordId, accessLevel: accessLevel };
   UI.teamPending = pending;
-  UI.adminActionStatus = 'Unsaved team changes.';
+  UI.adminActionStatus = null;
   UI.adminActionError = null;
   render();
 }
 
 async function savePendingTeamChanges(){
-  if (!hasPendingTeamChanges() && !hasSettingsChanges() && !settingsSaving) return;
+  if (UI.savingTeams || !hasPendingTeamChanges()) return;
+  UI.savingTeams = true;
   const pending = UI.teamPending || { unlinks: {}, switches: {}, roles: {} };
   UI.adminActionError = null;
   UI.adminActionStatus = 'Saving team changes...';
@@ -2407,7 +2410,7 @@ async function savePendingTeamChanges(){
     }
     const unlinkChanges = Object.keys(pending.unlinks || {}).map(function(key){ return pending.unlinks[key]; });
     for (let i = 0; i < unlinkChanges.length; i++){
-      await runAdminAccountAction('unlink', { team: unlinkChanges[i].team, silent: true });
+      await runAdminAccountAction('unlink', { ...unlinkChanges[i], silent: true });
     }
     const switchChanges = Object.keys(pending.switches || {}).map(function(key){ return pending.switches[key]; });
     for (let i = 0; i < switchChanges.length; i++){
@@ -2418,6 +2421,8 @@ async function savePendingTeamChanges(){
     await loadTeamAvailability();
   } catch (e) {
     UI.adminActionError = e.message || 'Could not save team changes.';
+  } finally {
+    UI.savingTeams = false;
   }
   render();
 }
@@ -3648,6 +3653,11 @@ function syncSubmitModalLock(){
   if(!dialog)return;
   if(!dialog.contains(document.activeElement))dialog.focus({preventScroll:true});
   overlay.onkeydown=function(e){
+    if(e.key==='Escape' && !e.defaultPrevented && dialog.id==='rb-submit-dialog'){
+      e.preventDefault();
+      dialog.querySelector('[data-close-modal]').click();
+      return;
+    }
     if(e.key!=='Tab')return;
     const focusable=Array.from(dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex="0"]')).filter(el=>el.getClientRects().length);
     const first=focusable[0],last=focusable.at(-1);
@@ -3739,7 +3749,7 @@ function render(){
   resolveRouteSlugs();
   if (UI.view === 'thread' || UI.view === 'teamcommits' || UI.view === 'teamoffers') syncBrowserRoute(true);
   if (!SESSION){
-    root.innerHTML = (UI.pendingDiscordUser?.discordId && UI.view==='mycommits' ? '<button class="rb-btn" data-nav="feed" style="margin-bottom:16px;">&larr; Back</button>'+renderMyCommits() : renderHomePage()+(UI.pendingDiscordUser?.discordId?'<div class="rb-card" style="padding:20px;margin-top:16px;"><button class="rb-btn" data-nav="mycommits">My recruiting history</button></div>':'')) + renderBackTopControl();
+    root.innerHTML = (UI.pendingDiscordUser?.discordId && UI.view==='mycommits' ? '<button class="rb-btn" data-nav="feed" style="margin-bottom:16px;">&larr; Back</button>'+renderMyCommits() : renderHomePage()) + renderBackTopControl();
     bindEvents();
     return;
   }
@@ -3864,8 +3874,9 @@ function renderHomePage(){
         '<input class="rb-input" id="rb-login-team-link" placeholder="Search for your school" autocomplete="off" aria-describedby="rb-team-link-help" value="' + escapeHtml(UI.teamLinkQuery || '') + '">' +
         '<div id="rb-team-results-slot">' + renderTeamAutocomplete(UI.teamLinkQuery || '') + '</div>' +
       '</div>' +
-      '<p class="rb-login-hint" id="rb-team-link-help">Only available teams appear in search.</p>' +
+      '<p class="rb-login-hint" id="rb-team-link-help">Only available teams appear. Taking over rescinds the previous coach’s offers to uncommitted recruits.</p>' +
       '<button type="button" class="rb-btn rb-login-cta" id="rb-link-team-btn"><span>Enter RecruitHQ</span>' + renderArrow() + '</button>' +
+      (UI.pendingDiscordUser?.discordId ? '<button type="button" class="rb-btn rb-login-history" data-nav="mycommits">My recruiting history</button>' : '') +
       '<button type="button" class="rb-login-switch" id="rb-logout-pending-btn">Use a different Discord account</button>';
   } else {
     html += '<button type="button" class="rb-btn rb-login-cta" id="rb-discord-login-btn">' + renderDiscordIcon() + '<span>Continue with Discord</span>' + renderArrow() + '</button>' +
@@ -3991,8 +4002,10 @@ function renderNav(){
     '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9"/></svg>' +
     '<span>Log out</span></button></div>' +
     '</div><nav id="rb-main-nav" class="rb-nav-actions" aria-label="Main navigation">';
-  items.forEach(function(item){
-    html += '<button type="button" class="rb-nav-link" data-nav="' + item[0] + '"' + (activeView === item[0] ? ' aria-current="page"' : '') + '>' + (item[0] === 'watchlist' || item[0] === 'myoffers' || item[0] === 'mycommits' ? '<span class="rb-desktop-only">' + item[1] + '</span><span class="rb-mobile-only">' + item[1].replace('My ', '') + '</span>' : item[1]) + '</button>';
+  items.forEach(function([view, label]){
+    const compact = view === 'feed' ? 'Board' : label.replace(/^My /, '');
+    html += '<button type="button" class="rb-nav-link" data-nav="' + view + '"' + (activeView === view ? ' aria-current="page"' : '') + '>' +
+      (compact === label ? label : '<span class="rb-desktop-only">' + label + '</span><span class="rb-mobile-only">' + compact + '</span>') + '</button>';
   });
   return html + '<a class="rb-nav-link" href="/archives.html">Archives</a></nav></header>';
 }
@@ -4042,14 +4055,20 @@ function scheduleSummaryCountdown(){
 }
 
 function scrollPageTop(smooth){
-  if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo({ top: 0, left: 0, behavior: smooth ? 'smooth' : 'auto' });
+  if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo({ top: 0, left: 0, behavior: smooth && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
 }
 
+let lastScrollTop = 0;
 function updateBackTopControl(){
   const btn = document.getElementById('rb-back-top');
   if (!btn) return;
   const scrollY = window.scrollY || window.pageYOffset || 0;
-  btn.classList.toggle('rb-back-top-visible', scrollY > 650);
+  // Leave the full pitch readable on phones. Reveal the shortcut on the way up.
+  const reading = UI.view === 'prospect' && window.innerWidth <= 720;
+  if (scrollY !== lastScrollTop || !reading || !scrollY) {
+    btn.classList.toggle('rb-back-top-visible', scrollY > 650 && (!reading || scrollY < lastScrollTop));
+    lastScrollTop = scrollY;
+  }
 }
 
 function renderUnmatchedReview(){
@@ -4714,7 +4733,7 @@ function renderPositionCounts(items, getPosition, filterKey){
   return '<div class="rb-position-counts" aria-label="Position counts">' +
     positions.map(function(pos){
     const muted = !!hidden[pos];
-    return '<button type="button" class="rb-position-count' + (muted ? ' rb-position-count-muted' : '') + '" data-position-filter="' + escapeHtml(filterKey) + '" data-position-bucket="' + escapeHtml(pos) + '" aria-pressed="' + (muted ? 'true' : 'false') + '"><strong>' + escapeHtml(pos) + '</strong><span>' + counts[pos] + '</span></button>';
+    return '<button type="button" class="rb-position-count' + (muted ? ' rb-position-count-muted' : '') + '" data-position-filter="' + escapeHtml(filterKey) + '" data-position-bucket="' + escapeHtml(pos) + '" aria-pressed="' + !muted + '"><strong>' + escapeHtml(pos) + '</strong><span>' + counts[pos] + '</span></button>';
   }).join('') +
     '<span class="rb-position-count-actions">' +
       '<button type="button" class="rb-position-count rb-position-count-action" data-position-set="' + escapeHtml(filterKey) + '" data-position-set-mode="all">Select all</button>' +
@@ -5244,7 +5263,7 @@ function renderMyOffers(){
   if(recruitingStage()!=='transfer')html += '<p style="font-size:13px;color:var(--slate);">'+walkonCount+' walk-on · '+(rows.length-walkonCount)+' scholarship</p>';
   html += '<p id="rb-auto-preview-status" style="font-size:12px;color:var(--slate);">'+escapeHtml(autoPreviewStatus(autoPreview))+'</p>';
   if(recruitingStage()!=='transfer')html += '<div class="rb-my-offer-filters"><div><span class="rb-offer-filter-label">Your offer</span>'+renderOwnTypeFilter('offers')+'</div><label class="rb-other-scholarship-filter"><span class="rb-offer-filter-label">Scholarships from other teams</span><select class="rb-input" id="rb-other-scholarship-filter" aria-label="Scholarships from other teams">'+[['','All recruits'],['with','With other scholarships'],['without','No other scholarships']].map(([value,label])=>'<option value="'+value+'"'+((UI.otherScholarshipFilter || '')===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label></div>';
-  html += '<input class="rb-input" id="rb-my-offer-search" placeholder="' + (recruitingStage() === 'transfer' ? 'Search offers by player name' : 'Search your offers by recruit name, rank, or hometown') + '" />';
+  html += renderOfferSearch();
   if (UI.rescindError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.rescindError) + '</div>';
   html += '</div>';
 
@@ -5391,7 +5410,8 @@ function renderCommitsForTeam(team, title){
   html += '<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
   html += renderPositionCounts(commits, function(p){ return p && p.position; }, filterKey);
   html += renderOwnTypeFilter('commits');
-  html += '<input class="rb-input" id="rb-my-commit-search" placeholder="' + (recruitingStage() === 'transfer' ? 'Search commits by name, promise, or promise type' : 'Search commits by name, rank, hometown, promise, or promise type') + '" />';
+  const searchFields = recruitingStage() === 'transfer' ? 'name, promise or promise type' : 'name, rank, hometown, promise or promise type';
+  html += '<input class="rb-input" type="search" id="rb-my-commit-search" aria-label="Search commits by ' + searchFields + '" placeholder="Name, promise or promise type" />';
   html += '</div>';
   if (!commits.length){
     html += '<div class="rb-card" style="padding:28px;text-align:center;color:var(--slate);">No commits yet.</div>';
@@ -5523,6 +5543,11 @@ function renderTeamCommits(){
     renderCommitsForTeam(team, team + ' Commits');
 }
 
+function renderOfferSearch(){
+  const by = recruitingStage() === 'transfer' ? 'player name' : 'name, rank or hometown';
+  return '<input class="rb-input" type="search" id="rb-my-offer-search" aria-label="Search offers by ' + by + '" placeholder="Search by ' + by + '" />';
+}
+
 function renderTeamOffers(){
   const team = UI.teamOffersTeam || UI.teamCommitsTeam || '';
   if (!team) return '<div class="rb-card" style="padding:28px;text-align:center;color:var(--slate);">No team selected.</div>';
@@ -5533,7 +5558,7 @@ function renderTeamOffers(){
   html += '<div class="rb-card rb-offer-filters">';
   html += renderPositionCounts(rows, function(row){ return row.prospect && row.prospect.position; }, filterKey);
   html += renderOwnTypeFilter('teamoffers');
-  html += '<input class="rb-input" id="rb-my-offer-search" placeholder="' + (recruitingStage() === 'transfer' ? 'Search offers by player name' : 'Search offers by recruit name, rank, or hometown') + '" />';
+  html += renderOfferSearch();
   html += '</div>';
   if (!rows.length) return html + '<div class="rb-card" style="padding:28px;text-align:center;color:var(--slate);">No offers yet.</div>';
   html += '<div style="display:flex;flex-direction:column;gap:10px;">';
@@ -5544,14 +5569,15 @@ function renderTeamOffers(){
     const searchText = [p.rank, '#' + p.rank, p.name, p.hometown, p.storyline].join(' ').toLowerCase();
     html += '<div class="rb-card" data-my-offer-card="1" data-own-offer-type="' + NZCFLAutoCommits.offerKind(DB,p,o) + '" data-position-bucket="' + escapeHtml(bucket) + '" data-search="' + escapeHtml(searchText) + '" style="padding:12px 16px;">';
     html += '<details>';
-    html += '<summary class="rb-offer-summary rb-team-offer-summary" style="list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;">';
+    html += '<summary class="rb-offer-summary rb-team-offer-summary">';
     html += '<span style="min-width:0;display:flex;align-items:center;gap:10px;white-space:nowrap;overflow:hidden;">' +
       '<span class="rb-rank">' + recruitNumber(p) + '</span>' +
       '<strong data-open-prospect="' + escapeHtml(row.prospectId) + '" title="' + escapeHtml(p.name || '') + '" style="overflow:hidden;text-overflow:ellipsis;color:var(--chalk);cursor:pointer;">' + renderRecruitName(p.name || 'Unknown prospect', 24) + '</strong>' +
       '<span class="rb-stat" style="color:var(--slate);font-size:13px;flex:0 0 auto;">' + escapeHtml(p.position || '') + (p.rating ? '<span class="rb-recruit-rating"> &middot; ' + escapeHtml(p.rating) + '</span>' : '') + '</span>' +
       (p.hometown ? '<span class="rb-stat rb-desktop-only" style="color:var(--slate);font-size:13px;flex:0 0 auto;">&middot;</span><span class="rb-stat rb-desktop-only" title="' + escapeHtml(p.hometown) + '" style="color:var(--slate);font-size:13px;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(shortText(p.hometown, 24)) + '</span>' : '') +
     '</span>';
-    html += '<span style="display:flex;align-items:center;justify-content:flex-end;gap:8px;white-space:nowrap;">' + (o.rescinded ? '' : visitBadges(o.visits, true)) + '</span>';
+    html += '<span class="rb-team-offer-meta">' + (o.rescinded ? '<span class="rb-rescinded-badge">Rescinded</span>' : visitBadges(o.visits, true)) + '</span>';
+    html += '<span class="rb-offer-expand" aria-hidden="true">' + renderArrow() + '</span>';
     html += '</summary>';
     html += '<div style="margin-top:8px;">' + renderOfferBlock(o, { prospect: p, expanded: true }) + '</div>';
     html += '</details></div>';
@@ -5562,7 +5588,6 @@ function renderTeamOffers(){
 
 function renderTeamsPage(){
   const teams = teamsPageBrands();
-  const q = (UI.teamSearch || '').toLowerCase().trim();
   const canAdmin = canUseAdminMode();
   const canCommission = canManageAccess();
   const pending = UI.teamPending || { unlinks: {}, switches: {}, roles: {} };
@@ -5571,13 +5596,13 @@ function renderTeamsPage(){
   const linkedCount=teams.filter(brand=>teamLinkForBrand(brand)).length;
   let html = renderListPageHeading('Teams', teams.length + ' teams · ' + linkedCount + ' linked Discord account' + (linkedCount === 1 ? '' : 's'), renderRankingsLink());
   html += '<div class="rb-card" style="padding:18px 20px;margin-bottom:14px;">';
-  html += '<input class="rb-input" id="rb-team-search" placeholder="Search teams or linked Discord accounts" value="' + escapeHtml(UI.teamSearch || '') + '" />';
+  html += '<input class="rb-input" type="search" id="rb-team-search" aria-label="Search teams or linked Discord accounts" placeholder="Search teams or coaches" value="' + escapeHtml(UI.teamSearch || '') + '" />';
   html += '<div class="rb-filter-row rb-team-filter-row">'+
     '<div class="rb-segmented" role="group" aria-label="Sort teams"><button type="button" data-team-sort="name">A–Z</button><button type="button" data-team-sort="rank">247 rank</button></div>'+
     '<label class="rb-toggle"><span>Coached teams only</span><input type="checkbox" role="switch" id="rb-team-filter-coached" ' + (UI.teamFilterCoached ? 'checked' : '') + ' /><span class="rb-switch-track"><span class="rb-switch-thumb"></span></span></label></div>';
-  if (pendingCount) html += '<div class="rb-stat" style="font-size:12px;color:var(--gold);margin-top:8px;">' + pendingCount + ' unsaved team change' + (pendingCount === 1 ? '' : 's') + '</div>';
-  if (UI.adminActionStatus) html += '<div style="font-size:12px;color:var(--gold);margin-top:8px;">' + escapeHtml(UI.adminActionStatus) + '</div>';
-  if (UI.adminActionError) html += '<div style="font-size:12px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.adminActionError) + '</div>';
+  const status = pendingCount && !UI.savingTeams ? pendingCount + ' unsaved team change' + (pendingCount === 1 ? '' : 's') : UI.adminActionStatus;
+  if (status) html += '<div role="status" style="font-size:13px;color:var(--gold);margin-top:8px;">' + escapeHtml(status) + '</div>';
+  if (UI.adminActionError) html += '<div role="alert" style="font-size:13px;color:var(--alert);margin-top:8px;">' + escapeHtml(UI.adminActionError) + '</div>';
   html += '</div>';
   html += '<div style="display:flex;flex-direction:column;gap:10px;">';
   visible.forEach(function(brand){
@@ -5586,23 +5611,26 @@ function renderTeamsPage(){
     const pendingSwitch = link && pending.switches && pending.switches[link.discordId];
     const pendingRole = link && pending.roles && pending.roles[link.discordId];
     const rowSearch = [brand.region, brand.abbrev, brand.nickname, brand.displayName, link && link.displayName, link && link.username, canAdmin && link && link.discordId].join(' ').toLowerCase();
-    html += '<div class="rb-card rb-team-card" data-team-card="1" data-open-team-commits="' + escapeHtml(brand.region) + '" data-search="' + escapeHtml(rowSearch) + '" style="--team-border:' + teamBorderColor(brand) + ';' + (q && !rowSearch.includes(q) ? 'display:none;' : '') + '">';
+    html += '<div class="rb-card rb-team-card" data-team-card="1" data-open-team-commits="' + escapeHtml(brand.region) + '" data-search="' + escapeHtml(rowSearch) + '" style="--team-border:' + teamBorderColor(brand) + ';">';
     html += '<div class="rb-team-card-row">';
     html += '<div class="rb-team-identity"><span class="rb-rank" title="247 rank">—</span>' + renderTeamLogo(brand) +
-      '<div><strong>' + escapeHtml(brand.region) + '</strong><div class="rb-ranking-details"></div></div></div>';
-    html += '<div class="rb-team-card-actions">';
+      '<div><a href="/teams/' + encodeURIComponent(teamRouteSlug(brand.region)) + '/commits">' + escapeHtml(brand.region) + '</a><div class="rb-ranking-details"></div></div></div>';
+    html += '<div class="rb-team-card-actions"' + (UI.savingTeams ? ' inert' : '') + '>';
     if (link){
       const level = String((pendingRole && pendingRole.accessLevel) || link.accessLevel || 'coach').toLowerCase();
-      html += '<button class="rb-tag rb-coach-pill rb-mobile-coach-action" data-mobile-team-admin="1" data-mobile-team-admin-team="' + escapeHtml(brand.region) + '" data-mobile-team-admin-discord="' + escapeHtml(link.discordId) + '" style="border:0;cursor:pointer;">' + escapeHtml(link.displayName || link.username || 'Discord linked') + '</button>';
-      if (pendingUnlink) html += '<span class="rb-stat rb-mobile-admin-control" style="font-size:11px;color:var(--alert);">pending remove</span>';
-      if (pendingSwitch) html += '<span class="rb-stat rb-mobile-admin-control" style="font-size:11px;color:var(--gold);">pending move to ' + escapeHtml(pendingSwitch.team) + '</span>';
-      if (pendingRole) html += '<span class="rb-stat rb-mobile-admin-control" style="font-size:11px;color:var(--gold);">pending access</span>';
+      const coach = escapeHtml(link.displayName || link.username || 'Discord linked');
+      html += canAdmin
+        ? '<button class="rb-tag rb-coach-pill" aria-haspopup="dialog" aria-label="Coach settings for ' + coach + '" data-mobile-team-admin="1" data-mobile-team-admin-team="' + escapeHtml(brand.region) + '" data-mobile-team-admin-discord="' + escapeHtml(link.discordId) + '">' + coach + '</button>'
+        : '<span class="rb-tag rb-coach-pill">' + coach + '</span>';
+      if (pendingUnlink) html += '<span class="rb-stat" style="color:var(--alert);">Pending removal</span>';
+      if (pendingSwitch) html += '<span class="rb-stat" style="color:var(--gold);">Pending move to ' + escapeHtml(pendingSwitch.team) + '</span>';
+      if (pendingRole) html += '<span class="rb-stat" style="color:var(--gold);">Pending access change</span>';
       if (canAdmin){
         html += '<button class="rb-btn rb-btn-danger rb-mobile-admin-control" data-admin-unlink-team="' + escapeHtml(brand.region) + '">Remove</button>';
         html += '<button class="rb-btn rb-btn-gold rb-mobile-admin-control" data-admin-change-team="' + escapeHtml(link.discordId) + '">Change team</button>';
       }
       if (canCommission){
-        html += '<select class="rb-input rb-mobile-admin-control" data-admin-access-level="' + escapeHtml(link.discordId) + '" style="width:auto;min-width:132px;padding:9px 10px;font-size:12px;">';
+        html += '<select class="rb-input rb-mobile-admin-control" aria-label="Access level for ' + coach + '" data-admin-access-level="' + escapeHtml(link.discordId) + '">';
         ['coach','moderator','commissioner'].forEach(function(option){
           html += '<option value="' + option + '"' + (level === option ? ' selected' : '') + '>' + option.charAt(0).toUpperCase() + option.slice(1) + '</option>';
         });
@@ -5614,16 +5642,14 @@ function renderTeamsPage(){
     html += '</div></div>';
     html += '</div>';
   });
-  if (!visible.length) html += '<div class="rb-card" style="padding:28px;text-align:center;color:var(--slate);">No teams match that search.</div>';
+  html += '<div class="rb-card" role="status" id="rb-team-empty" hidden>No teams match your search or filters.</div>';
   html += '<datalist id="rb-team-change-options">';
   teams.forEach(function(brand){ html += '<option value="' + escapeHtml(brand.region) + '"></option>'; });
   html += '</datalist>';
-  if (canAdmin || canCommission){
-    html += '<div class="rb-mobile-admin-control" style="display:flex;justify-content:center;margin-top:12px;position:sticky;bottom:12px;z-index:3;">';
-    html += '<div class="rb-card" style="padding:8px 10px;display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;width:auto;max-width:max-content;">';
-    if (pendingCount) html += '<button class="rb-btn" id="rb-discard-team-changes">Discard changes</button>';
-    html += '<button class="rb-btn rb-btn-gold" id="rb-save-team-changes" ' + (!pendingCount ? 'disabled' : '') + '>Save changes</button>';
-    html += '</div></div>';
+  if (canAdmin && pendingCount){
+    html += '<div class="rb-card rb-team-save">' + (UI.savingTeams ? '<span role="status">Saving changes…</span>' :
+      '<button class="rb-btn" id="rb-discard-team-changes">Discard</button>' +
+      '<button class="rb-btn rb-btn-gold" id="rb-save-team-changes">Save changes</button>') + '</div>';
   }
   html += '</div>';
   return html;
@@ -6230,7 +6256,7 @@ function renderThreadProspectList(t, options){
   const visibleIds = visibleBoardProspectIds(t);
   if (!isWatchlist && recruitingStage() === 'transfer') visibleIds.sort(function(a,b){ const pa = DB.prospects[a], pb = DB.prospects[b]; return (pa.sourceOrder ?? pa.rank) - (pb.sourceOrder ?? pb.rank); });
   html += '<div class="rb-board-filter-top">' + renderPositionCounts(visibleIds, function(pid){ return DB.prospects[pid] && DB.prospects[pid].position; }, filterKey) + '<span id="rb-board-result-count" role="status" aria-live="polite">' + visibleIds.length + ' players</span></div>';
-  html += '<input class="rb-input" data-thread-search="' + t.id + '" value="' + escapeHtml((UI.threadSearches || {})[t.id] || '') + '" placeholder="' + (recruitingStage() !== 'hs' ? 'Search players by name, home state or previous school' : 'Search recruits by name, rank, hometown or school') + '" />';
+  html += '<input class="rb-input" type="search" data-thread-search="' + t.id + '" value="' + escapeHtml((UI.threadSearches || {})[t.id] || '') + '" aria-label="' + (recruitingStage() !== 'hs' ? 'Search players by name, home state or previous school' : 'Search recruits by name, rank, hometown or school') + '" placeholder="' + (recruitingStage() !== 'hs' ? 'Name, state or previous school' : 'Name, rank, hometown or school') + '" />';
   if (recruitingStage() !== 'hs') {
     html += '<div class="rb-transfer-filter-row"><div id="rb-transfer-filter-controls">' + renderTransferFilters() + '</div>';
   }
@@ -6859,11 +6885,11 @@ function renderOfferBlock(o, opts){
   const badges = visitBadges(o.visits, !!opts.collapsed);
   const wordCount = (recruitingStage() === 'transfer' || (recruitingStage() === 'cpr' && isPitchRecruit(opts.prospect))) && !o.rescinded ? '<span class="rb-offer-word-count">' + NZCFLTransferRules.pitchWordCount(o.text, opts.prospect) + ' / 800 words</span>' : '';
   const rescindedBadge = o.rescinded ? '<span class="rb-rescinded-badge">Rescinded</span>' : invalid ? '<span class="rb-rescinded-badge">Invalid · Scholarship required</span>' : '';
-  const header = '<div class="rb-offer-block-header" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:' + (opts.collapsed ? 'nowrap' : 'wrap') + ';min-width:0;">' +
+  const header = '<div class="rb-offer-block-header">' +
     '<span class="rb-offer-team-title">' + renderTeamLogo(brand, 28) + '<strong>' + escapeHtml(o.team) + '</strong>' + rescindedBadge + '</span>' +
-    '<span class="rb-offer-visit-wrap" style="display:flex;gap:6px;flex-wrap:' + (opts.collapsed ? 'nowrap' : 'wrap') + ';align-items:center;min-width:0;overflow:hidden;">' +
+    '<span class="rb-offer-visit-wrap">' +
       wordCount + (badges || '') +
-      '<span class="rb-stat" style="font-size:11px;color:var(--slate);">' + escapeHtml(o.coach || '') + '</span>' +
+      '<span class="rb-stat">' + escapeHtml(o.coach || '') + '</span>' +
     '</span>' +
   '</div>';
   let html = '';
@@ -6872,30 +6898,33 @@ function renderOfferBlock(o, opts){
     html += '<summary class="rb-offer-summary" style="list-style:none;cursor:pointer;">' + header + '</summary>';
     html += '<div style="margin-top:8px;">';
   } else {
-    html += '<div class="rb-branded-offer' + statusClass + '" style="' + offerStyle + 'padding:14px 16px;">';
+    html += '<div class="rb-branded-offer' + statusClass + '" style="' + offerStyle + '">';
     if (!opts.hideHeader) html += header;
     else html += wordCount + rescindedBadge;
   }
-  if (o.rescinded && o.rescindReason) html += '<div class="rb-stat" style="font-size:11px;color:var(--slate);margin-top:6px;">' + escapeHtml(o.rescindReason) + '</div>';
+  if (o.rescinded && o.rescindReason) html += '<p class="rb-offer-reason">' + escapeHtml(o.rescindReason) + '</p>';
   // Let even long offers expand naturally instead of trapping their text in a resizable scroll area.
-  html += '<div style="font-size:13px;color:var(--chalk);margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:none;overflow:visible;resize:none;" class="rb-offer-body">' + formatOfferText(o.text, cleanDisplayPromises(o)) + '</div>';
+  const promises = cleanDisplayPromises(o);
+  html += '<div class="rb-offer-content"><div><div class="rb-offer-body">' + formatOfferText(o.text, promises) + '</div>';
   html += renderOfferAmendments(o,opts.prospect,opts.hideUpgrade);
   if(canUseDangerZone() && o.id==='o_638767694988050432_fe7a8a75-d6dc-47dc-b2c9-384dae25732d' && o.team==='Michigan State')html+='<div style="margin-top:12px;"><button class="rb-btn rb-btn-danger" data-remove-kenny-test="1">Remove test offer</button></div>';
-  const displayPromises = !o.rescinded || committedPromiseOffers(opts.prospect).includes(o) ? cleanDisplayPromises(o) : [];
+  html += '</div>';
+  const displayPromises = !o.rescinded || committedPromiseOffers(opts.prospect).includes(o) ? promises : [];
   if (recruitingStage()!=='transfer' && displayPromises.length){
-    html += '<div style="margin-top:8px;">';
+    html += '<div class="rb-offer-promises"><h3>Promises</h3>';
     displayPromises.forEach(function(p){
       const title = titleForPromise(o, p);
-      html += '<div class="rb-tag">' +
-        '<span class="rb-stat" style="color:var(--gold);font-size:10px;text-transform:uppercase;letter-spacing:0.05em;">' + escapeHtml(String(title).replace(/_/g, ' ')) + ':</span> ' +
+      html += '<div class="rb-offer-promise">' +
+        '<span class="rb-stat">' + escapeHtml(String(title).replace(/_/g, ' ')) + ':</span> ' +
         escapeHtml(p.text) +
       '</div>';
     });
     html += '</div>';
   }
+  html += '</div>';
   if (o.editHistory && o.editHistory.length){
-    html += '<details style="margin-top:8px;">';
-    html += '<summary class="rb-offer-summary rb-stat" style="list-style:none;cursor:pointer;font-size:11px;color:var(--slate);">Edit history (' + o.editHistory.length + ')</summary>';
+    html += '<details class="rb-offer-history">';
+    html += '<summary>Edit history (' + o.editHistory.length + ')</summary>';
     html += '<div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">';
     o.editHistory.slice().reverse().forEach(function(entry){
       html += '<div style="border-top:1px solid var(--hairline);padding-top:6px;font-size:11px;color:var(--slate);line-height:1.45;">';
@@ -6963,7 +6992,8 @@ function renderSubmitModal(){
   const placeholder = pitchOffer ? 'Write or paste your pitch here' : 'Paste your auto-offer sheet output here';
   return '<div id="rb-submit-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:150;overscroll-behavior:none;" data-close-modal="1">' +
     '<div id="rb-submit-dialog" class="rb-card" role="dialog" aria-modal="true" aria-label="Submit offer" tabindex="-1" style="max-height:calc(100dvh - 32px);overflow-y:auto;" onclick="event.stopPropagation()">' +
-      '<div class="rb-h" style="font-size:21px;margin-bottom:4px;">Submit offer</div>' +
+      '<div class="rb-submit-heading"><h2 class="rb-h">Submit offer</h2>' +
+        '<button type="button" class="rb-btn" data-close-modal="1" aria-label="Close offer draft"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l12 12M16 4 4 16"/></svg></button></div>' +
       '<div style="font-size:12px;color:var(--slate);margin-bottom:12px;">' +
         submitHelp +
       '</div>' +
@@ -7156,13 +7186,13 @@ function renderTeamAdminModal(){
   const pending = UI.teamPending || { unlinks: {}, switches: {}, roles: {} };
   const pendingSwitch = discordId && pending.switches && pending.switches[discordId];
   const pendingUnlink = team && pending.unlinks && pending.unlinks[teamKey(team)];
-  let html = '<div style="position:fixed;inset:0;background:rgba(0,0,0,0.68);display:flex;align-items:center;justify-content:center;z-index:60;">';
-  html += '<div class="rb-card" style="padding:22px;width:460px;max-width:92vw;">';
-  html += '<div class="rb-h" style="font-size:18px;margin-bottom:6px;">Coach settings</div>';
+  let html = '<dialog class="rb-card" id="rb-team-dialog" aria-labelledby="rb-team-dialog-title">';
+  html += '<h2 class="rb-h" id="rb-team-dialog-title" tabindex="-1" autofocus>Coach settings</h2>';
   html += '<div style="font-size:13px;color:var(--slate);margin-bottom:14px;">' + escapeHtml(name) + ' · ' + escapeHtml(team) + '</div>';
   if (pendingUnlink) html += '<div class="rb-stat" style="font-size:12px;color:var(--alert);margin-bottom:10px;">Remove is waiting on Save changes.</div>';
   if (pendingSwitch) html += '<div class="rb-stat" style="font-size:12px;color:var(--gold);margin-bottom:10px;">Move to ' + escapeHtml(pendingSwitch.team) + ' is waiting on Save changes.</div>';
   if (canUseAdminMode()){
+    html += '<p class="rb-auto-note">Offers stay active while a team is vacant. When a different coach takes over, RecruitHQ rescinds the previous coach’s offers to uncommitted recruits.</p>';
     html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">';
     html += '<button class="rb-btn rb-btn-danger" id="rb-modal-remove-team">Remove coach</button>';
     html += '</div>';
@@ -7170,13 +7200,13 @@ function renderTeamAdminModal(){
     html += '<label><span class="rb-stat" style="font-size:11px;color:var(--slate);">Move coach to</span><input class="rb-input" id="rb-team-change-input" placeholder="Type team name" value="' + escapeHtml(UI.teamChangeTeam || '') + '" list="rb-team-change-options" /></label>';
     html += '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;">';
     html += '<button class="rb-btn" id="rb-team-change-cancel">Cancel</button>';
-    html += '<button class="rb-btn rb-btn-gold" id="rb-team-change-save">Add move to unsaved changes</button>';
+    html += '<button class="rb-btn rb-btn-gold" id="rb-team-change-save" ' + (UI.teamChangeTeam.trim() ? '' : 'disabled') + '>Stage move</button>';
     html += '</div>';
   } else {
     html += '<div style="font-size:13px;color:var(--slate);">No admin actions available.</div>';
     html += '<div style="display:flex;justify-content:flex-end;margin-top:14px;"><button class="rb-btn" id="rb-team-change-cancel">Close</button></div>';
   }
-  html += '</div></div>';
+  html += '</dialog>';
   return html;
 }
 
@@ -7881,7 +7911,7 @@ function bindEvents(){
       chips.forEach(function(chip){
         const muted = !!UI.positionFilters[key][chip.getAttribute('data-position-bucket')];
         chip.classList.toggle('rb-position-count-muted', muted);
-        chip.setAttribute('aria-pressed', muted ? 'true' : 'false');
+        chip.setAttribute('aria-pressed', String(!muted));
       });
       applyPositionListFilters(UI.view === 'teamoffers' && key.indexOf('offers:') === 0 ? 'teamoffers' : (key.split(':')[0] || 'offers'), key);
     };
@@ -7904,7 +7934,7 @@ function bindEvents(){
         const bucket = chip.getAttribute('data-position-bucket') || '';
         const muted = !!(bucket && UI.positionFilters[key][bucket]);
         chip.classList.toggle('rb-position-count-muted', muted);
-        chip.setAttribute('aria-pressed', muted ? 'true' : 'false');
+        chip.setAttribute('aria-pressed', String(!muted));
       });
       applyPositionListFilters(UI.view === 'teamoffers' && key.indexOf('offers:') === 0 ? 'teamoffers' : (key.split(':')[0] || 'offers'), key);
     };
@@ -8033,14 +8063,21 @@ function bindEvents(){
     };
   });
   const teamSearch = document.getElementById('rb-team-search');
-  if (teamSearch) teamSearch.oninput = function(){
+  if (teamSearch) {
+    teamSearch.oninput = filterTeamCards;
+    filterTeamCards();
+  }
+  function filterTeamCards(){
     const q = teamSearch.value.toLowerCase().trim();
     UI.teamSearch = teamSearch.value;
+    let matches = 0;
     document.querySelectorAll('[data-team-card]').forEach(function(card){
       const haystack = card.getAttribute('data-search') || '';
-      card.style.display = !q || haystack.indexOf(q) !== -1 ? '' : 'none';
+      card.hidden = !haystack.includes(q);
+      if (!card.hidden) matches++;
     });
-  };
+    document.getElementById('rb-team-empty').hidden = matches > 0;
+  }
   const teamFilterCoached = document.getElementById('rb-team-filter-coached');
   if (teamFilterCoached) teamFilterCoached.onchange = function(){
     UI.teamFilterCoached = !!teamFilterCoached.checked;
@@ -8048,7 +8085,9 @@ function bindEvents(){
   };
   document.querySelectorAll('[data-open-team-commits]').forEach(function(el){
     el.onclick = function(e){
-      if (e.target && e.target.closest && e.target.closest('button, select, input, a, label')) return;
+      if (e.target?.closest?.('.rb-team-identity a')) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      } else if (e.target?.closest?.('button, select, input, a, label')) return;
       if (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -8118,7 +8157,6 @@ function bindEvents(){
         e.preventDefault();
         e.stopPropagation();
       }
-      if (!window.matchMedia || !window.matchMedia('(max-width: 720px)').matches) return;
       openTeamAdminModal(el.getAttribute('data-mobile-team-admin-team') || '', el.getAttribute('data-mobile-team-admin-discord') || '');
     };
   });
@@ -8129,13 +8167,17 @@ function bindEvents(){
       stageAccessLevelChange(el.getAttribute('data-admin-access-level') || '', el.value);
     };
   });
+  const teamDialog = document.getElementById('rb-team-dialog');
+  if (teamDialog) {
+    teamDialog.oncancel = closeTeamAdminModal;
+    teamDialog.showModal();
+  }
   const teamChangeInput = document.getElementById('rb-team-change-input');
   if (teamChangeInput) {
     teamChangeInput.onclick = function(e){ if (e) e.stopPropagation(); };
     teamChangeInput.oninput = function(){
       UI.teamChangeTeam = teamChangeInput.value;
-      const saveBtn = document.getElementById('rb-save-team-changes');
-      if (saveBtn && String(teamChangeInput.value || '').trim()) saveBtn.disabled = false;
+      teamChangeSave.disabled = !teamChangeInput.value.trim();
     };
   }
   const teamChangeSave = document.getElementById('rb-team-change-save');
